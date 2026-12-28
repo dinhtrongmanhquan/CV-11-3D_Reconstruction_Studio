@@ -79,8 +79,10 @@ class JobManager:
         export_map = {
             "glb": "result.glb",
             "provenance_glb": "result_provenance.glb",
+            "error_heatmap_glb": "result_error_heatmap.glb",
             "pcd_glb": "result_pcd.glb",
             "before_glb": "before_partial.glb",
+            "cameras_json": "cameras_3d.json",
             "obj": "result.obj",
             "ply": "result.ply",
             "fused_ply": "fused.ply",

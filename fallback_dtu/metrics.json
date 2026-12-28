@@ -1,84 +1,69 @@
 {
-  "protocol": "DTU-Local-49v-Proxy (Held-Out Test: scan9, scan24, scan114)",
-  "updated_at": "2026-12-28 18:50:46",
+  "protocol": "DTU-Local-49v-Proxy (Held-Out: scan9, scan24, scan114; clean_strict pure geometry)",
+  "updated_at": "2026-12-28 22:53:12",
   "models": {
+    "casmvsnet_refined": {
+      "label": "CasMVSNet + Refiner",
+      "acc_1mm_pct": 89.86,
+      "acc_2mm_pct": 96.02,
+      "comp_2mm_pct": 46.45,
+      "f_score_2mm_pct": 62.54,
+      "3v_overall_mm": 1.9635,
+      "5v_overall_mm": 1.8908,
+      "vram_peak_gb": 1.98,
+      "mean_runtime_sec": 30.86
+    },
+    "casmvsnet_ft": {
+      "label": "CasMVSNet-FT (Iter)",
+      "acc_1mm_pct": 89.8,
+      "acc_2mm_pct": 96.01,
+      "comp_2mm_pct": 46.12,
+      "f_score_2mm_pct": 62.23,
+      "3v_overall_mm": 1.9685,
+      "5v_overall_mm": 1.897,
+      "vram_peak_gb": 1.98,
+      "mean_runtime_sec": 26.7
+    },
     "casmvsnet": {
-      "2v": {
-        "scene": "scan9",
-        "accuracy_mm": 0.5053,
-        "completeness_mm": 3.4552,
-        "chamfer_mm": 1.9802,
-        "vram_gb": 1.91,
-        "runtime_sec": 20.48
-      },
-      "3v": {
-        "scene": "scan9",
-        "accuracy_mm": 0.6677,
-        "completeness_mm": 2.4169,
-        "chamfer_mm": 1.5423,
-        "vram_gb": 1.93,
-        "runtime_sec": 21.71
-      },
-      "5v": {
-        "scene": "scan9",
-        "accuracy_mm": 0.7242,
-        "completeness_mm": 2.6551,
-        "chamfer_mm": 1.6896,
-        "vram_gb": 1.98,
-        "runtime_sec": 25.43
-      }
+      "label": "CasMVSNet (Base)",
+      "acc_1mm_pct": 94.42,
+      "acc_2mm_pct": 97.49,
+      "comp_2mm_pct": 49.29,
+      "f_score_2mm_pct": 65.48,
+      "3v_overall_mm": 1.7737,
+      "5v_overall_mm": 1.6356,
+      "vram_peak_gb": 1.98,
+      "mean_runtime_sec": 26.33
     },
     "patchmatch": {
-      "2v": {
-        "scene": "scan9",
-        "accuracy_mm": 0.8969,
-        "completeness_mm": 5.2672,
-        "chamfer_mm": 3.0821,
-        "vram_gb": 0.32,
-        "runtime_sec": 12.4
-      },
-      "3v": {
-        "scene": "scan9",
-        "accuracy_mm": 0.5997,
-        "completeness_mm": 4.5757,
-        "chamfer_mm": 2.5877,
-        "vram_gb": 0.4,
-        "runtime_sec": 13.61
-      },
-      "5v": {
-        "scene": "scan9",
-        "accuracy_mm": 0.7422,
-        "completeness_mm": 3.0679,
-        "chamfer_mm": 1.9051,
-        "vram_gb": 0.46,
-        "runtime_sec": 18.89
-      }
+      "label": "PatchmatchMVS (CUDA)",
+      "acc_1mm_pct": 88.71,
+      "acc_2mm_pct": 98.37,
+      "comp_2mm_pct": 18.76,
+      "f_score_2mm_pct": 30.17,
+      "3v_overall_mm": 2.7393,
+      "5v_overall_mm": 2.0807,
+      "vram_peak_gb": 0.46,
+      "mean_runtime_sec": 19.83
     },
     "mvsnet": {
-      "2v": {
-        "scene": "scan9",
-        "accuracy_mm": 3.96,
-        "completeness_mm": 6.5534,
-        "chamfer_mm": 5.2567,
-        "vram_gb": 0.72,
-        "runtime_sec": 16.97
-      },
-      "3v": {
-        "scene": "scan9",
-        "accuracy_mm": 5.7262,
-        "completeness_mm": 8.5294,
-        "chamfer_mm": 7.1278,
-        "vram_gb": 0.73,
-        "runtime_sec": 16.32
-      },
-      "5v": {
-        "scene": "scan9",
-        "accuracy_mm": 7.1559,
-        "completeness_mm": 9.4933,
-        "chamfer_mm": 8.3246,
-        "vram_gb": 0.73,
-        "runtime_sec": 16.31
-      }
+      "label": "MVSNetClassic (Iter)",
+      "acc_1mm_pct": 60.34,
+      "acc_2mm_pct": 83.28,
+      "comp_2mm_pct": 24.98,
+      "f_score_2mm_pct": 37.98,
+      "3v_overall_mm": 2.8455,
+      "5v_overall_mm": 2.87,
+      "vram_peak_gb": 0.48,
+      "mean_runtime_sec": 19.13
     }
+  },
+  "isolation_proof": {
+    "target_preserved_pct": 99.54,
+    "wooden_table_removed_pct": 100.0,
+    "neighbor_clutter_removed_pct": 100.0,
+    "target_purity_pct": 100.0,
+    "table_plane_detected": true,
+    "clusters_discarded": 12
   }
 }

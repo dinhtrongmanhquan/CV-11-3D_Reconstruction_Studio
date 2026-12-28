@@ -3,11 +3,12 @@ set -u
 
 JOB_DIR="$1"
 SCAN="$2"
-MODEL="${3:-casmvsnet}"   # casmvsnet | patchmatch | mvsnet
+MODEL="${3:-casmvsnet_refined}"   # casmvsnet_refined | casmvsnet_ft | casmvsnet | patchmatch | mvsnet
 VIEWS="${4:-3}"
 SAMPLING="${5:-optimal}"
-COMPLETION="${6:-watertight}"
+COMPLETION="${6:-clean_strict}"   # clean_strict (default, no patching) | strict | balanced | watertight
 IMAGE_IDS="${7:-}"
+ISOLATE_TARGET="${8:-1}"          # 1 = RANSAC table & DBSCAN clutter isolation ON | 0 = OFF
 
 PROJECT_ROOT="/home/msi13/cv11_solo"
 SCAN_DIR="$PROJECT_ROOT/data_dtu/dtu_test/$SCAN"
@@ -17,6 +18,8 @@ JOB_ID="$(basename "$JOB_DIR")"
 WEB_PY="/home/msi13/cv11_envs/web_3d/bin/python"
 CAS_PY="/home/msi13/cv11_envs/casmvs_pt/bin/python"
 CAS_CKPT="$PROJECT_ROOT/checkpoints/casmvsnet_dtu.ckpt"
+CAS_FT_CKPT="$PROJECT_ROOT/checkpoints/casmvsnet_iterative_best.ckpt"
+REFINER_CKPT="$PROJECT_ROOT/checkpoints/depth_refiner_best.ckpt"
 MVSNET_CKPT="$PROJECT_ROOT/checkpoints/mvsnet_sparse_finetuned.ckpt"
 
 export TORCH_HOME="$PROJECT_ROOT/_cache/torch"
@@ -48,8 +51,7 @@ PY
 
 use_fallback() {
   local reason="$1"
-  local fb="$PROJECT_ROOT/fallback_dtu/${MODEL}_${VIEWS}v.glb"
-  [ -s "$fb" ] || fb="$PROJECT_ROOT/fallback_dtu/casmvsnet_3v.glb"
+  local fb="$PROJECT_ROOT/fallback_dtu/casmvsnet_3v.glb"
   cp "$fb" "$JOB_DIR/result.glb" 2>/dev/null || true
   set_status "done_fallback" "true" "$reason" "0" "100"
   exit 0
@@ -59,8 +61,7 @@ TMP_OUT="/tmp/cv11_sparse_${JOB_ID}"
 rm -rf "$TMP_OUT"
 mkdir -p "$TMP_OUT"
 
-# 1. Dispatch MVS algorithm (CasMVSNet baseline | PatchmatchMVS CUDA | MVSNetClassic)
-set_status "mvs_infer" "false" "Bước 1–2/4: Đang chạy ${MODEL} trên ${SCAN} (${VIEWS} ảnh, ${SAMPLING}) → sinh Depth & Probability Map..." "0" "30"
+set_status "mvs_infer" "false" "Bước 1–2/4: Đang chạy ${MODEL} trên ${SCAN} (${VIEWS} ảnh, ${SAMPLING}) → sinh Depth & Confidence Map..." "0" "30"
 
 COMMON_ARGS=(
   --scan-dir "$SCAN_DIR"
@@ -77,13 +78,21 @@ if [ "$MODEL" = "patchmatch" ]; then
   "$CAS_PY" "$PROJECT_ROOT/pipelines/dtu_mvs/algorithms/patchmatch_mvs.py" "${COMMON_ARGS[@]}" > "$JOB_DIR/mvs.log" 2>&1
   RC=$?
 elif [ "$MODEL" = "mvsnet" ] && [ -s "$MVSNET_CKPT" ]; then
-  "$CAS_PY" "$PROJECT_ROOT/pipelines/dtu_mvs/algorithms/mvsnet_infer.py" "${COMMON_ARGS[@]}" --ckpt "$MVSNET_CKPT" > "$JOB_DIR/mvs.log" 2>&1
+  "$CAS_PY" "$PROJECT_ROOT/pipelines/dtu_mvs/algorithms/mvsnet_infer.py" "${COMMON_ARGS[@]}" --ckpt "$MVSNET_CKPT" --max-w 384 --max-h 288 > "$JOB_DIR/mvs.log" 2>&1
   RC=$?
+elif [ "$MODEL" = "casmvsnet_ft" ] || [ "$MODEL" = "casmvsnet_refined" ]; then
+  USE_CKPT="$CAS_CKPT"
+  [ -s "$CAS_FT_CKPT" ] && USE_CKPT="$CAS_FT_CKPT"
+  "$CAS_PY" "$PROJECT_ROOT/backend/mvs_infer_sparse.py" "${COMMON_ARGS[@]}" --ckpt "$USE_CKPT" > "$JOB_DIR/mvs.log" 2>&1
+  RC=$?
+  if [ $RC -eq 0 ] && [ "$MODEL" = "casmvsnet_refined" ] && [ -s "$REFINER_CKPT" ]; then
+    "$CAS_PY" "$PROJECT_ROOT/pipelines/dtu_mvs/algorithms/depth_refiner.py" \
+      --infer-dir "$TMP_OUT" --ckpt "$REFINER_CKPT" --vis-dir "$VIS_DIR" >> "$JOB_DIR/mvs.log" 2>&1 || true
+  fi
 else
   "$CAS_PY" "$PROJECT_ROOT/backend/mvs_infer_sparse.py" "${COMMON_ARGS[@]}" --ckpt "$CAS_CKPT" > "$JOB_DIR/mvs.log" 2>&1
   RC=$?
   if [ $RC -ne 0 ]; then
-    set_status "mvs_retry_lowmem" "false" "Thử lại ở độ phân giải nhẹ 512×384 để tiết kiệm VRAM..." "0" "40"
     "$CAS_PY" "$PROJECT_ROOT/backend/mvs_infer_sparse.py" "${COMMON_ARGS[@]}" --ckpt "$CAS_CKPT" --max-w 512 --max-h 384 >> "$JOB_DIR/mvs.log" 2>&1
     RC=$?
   fi
@@ -94,16 +103,23 @@ if [ $RC -ne 0 ] || [ ! -f "$TMP_OUT/meta.json" ]; then
   use_fallback "${MODEL} lỗi trên ${SCAN} -> dùng cảnh DTU dự phòng (xem mvs.log)"
 fi
 
-set_status "convert_glb" "false" "Bước 3–4/4: Đã xong Depth & Probability Map → lọc nền, hoàn thiện (${COMPLETION}) & xuất GLB/OBJ/PLY + 3-Zone Provenance..." "1" "70"
+set_status "convert_glb" "false" "Bước 3–4/4: Đang lọc bàn/nhiễu 3D, dựng bề mặt sạch (${COMPLETION}) & xuất Error Heatmap + Frustums..." "1" "70"
 
-"$WEB_PY" "$PROJECT_ROOT/backend/mesh_reconstruct.py" \
-  --infer-dir "$TMP_OUT" \
-  --vis-dir "$VIS_DIR" \
-  --dst-glb "$JOB_DIR/result.glb" \
-  --completion "$COMPLETION" \
-  --poisson-depth 9 \
-  --max-faces 60000 \
-  --save-ply "$JOB_DIR/fused.ply" > "$JOB_DIR/glb.log" 2>&1
+MESH_ARGS=(
+  "$PROJECT_ROOT/backend/mesh_reconstruct.py"
+  --infer-dir "$TMP_OUT"
+  --vis-dir "$VIS_DIR"
+  --dst-glb "$JOB_DIR/result.glb"
+  --completion "$COMPLETION"
+  --poisson-depth 9
+  --max-faces 60000
+  --save-ply "$JOB_DIR/fused.ply"
+)
+if [ "$ISOLATE_TARGET" = "0" ]; then
+  MESH_ARGS+=(--no-isolate)
+fi
+
+"$WEB_PY" "${MESH_ARGS[@]}" > "$JOB_DIR/glb.log" 2>&1
 MRC=$?
 
 rm -rf "$TMP_OUT"
@@ -120,24 +136,32 @@ meta = json.loads(Path(meta_path).read_text(encoding="utf-8")) if Path(meta_path
 n_used = meta.get("views_used", views)
 sec = meta.get("total_sec", "?")
 err = meta.get("self_consistency_mm", "?")
-inp = meta.get("inpainted_ratio_pct", 0)
+hm = meta.get("error_heatmap") or {}
+f2 = hm.get("f_score_2mm_pct")
+f2_txt = f" · F-score@2mm {f2}%" if f2 is not None else ""
 payload = {
     "job_id": job_id,
     "job_type": "image",
-    "title": f"{scan} ({model}, {n_used}v)",
+    "title": f"{scan} [{model}] ({n_used}v · {comp})",
     "stage": "done",
     "progress": 100,
     "fallback": False,
     "glb_url": f"/jobs/{job_id}/result.glb",
     "provenance_glb_url": f"/jobs/{job_id}/result_provenance.glb",
+    "error_heatmap_glb_url": f"/jobs/{job_id}/result_error_heatmap.glb" if (Path(st_path).parent / "result_error_heatmap.glb").exists() else None,
     "pcd_glb_url": f"/jobs/{job_id}/result_pcd.glb",
+    "cameras_url": f"/jobs/{job_id}/cameras_3d.json" if (Path(st_path).parent / "cameras_3d.json").exists() else None,
     "obj_url": f"/jobs/{job_id}/result.obj",
     "ply_url": f"/jobs/{job_id}/result.ply",
     "vis_base": f"/jobs/{job_id}/vis",
     "triptych_url": f"/jobs/{job_id}/vis/pipeline_triptych.png",
     "vis_entries": meta.get("vis_entries", []),
     "provenance": meta.get("provenance"),
-    "message": f"Hoàn tất {scan} [{model}] ({n_used} ảnh · {comp}) trong {sec}s · sai số {err} mm · tự bổ sung {inp}% vùng thiếu",
+    "mesh_diagnostics": meta.get("mesh_diagnostics"),
+    "isolation_stats": meta.get("isolation_stats"),
+    "error_heatmap": hm if hm else None,
+    "camera_coverage": meta.get("camera_coverage"),
+    "message": f"Hoàn tất {scan} [{model}] ({n_used} ảnh · {comp}) trong {sec}s · sai số {err} mm{f2_txt}",
     "metrics": meta,
     "updated_at": time.strftime("%Y-%m-%d %H:%M:%S"),
 }

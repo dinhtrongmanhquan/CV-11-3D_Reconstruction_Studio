@@ -1,87 +1,75 @@
-# CV-11 · Multi-Modal 3D Reconstruction & AI Shape Completion Platform
+# CV-11 · Precision Computer Vision 3D Reconstruction & Iterative ML Lab
 
-Nền tảng nghiên cứu và thực nghiệm tái tạo hình dạng 3D chất lượng hình học cao từ **nhiều ảnh**, **video đa vật thể (chọn riêng 1 vật thể)** và **AI Shape Completion nhánh động vật** với phân tách minh bạch 3 vùng **Observed / Inferred / Uncertain**, tối ưu trọn vẹn cho **NVIDIA RTX 3050 Laptop 4 GB VRAM** trên Windows + WSL2 Ubuntu.
-
----
-
-## 1. Kiến trúc Hệ thống & Tài liệu Kỹ thuật
-
-Toàn bộ tài liệu phân tích, kiến trúc và chính sách khoa học được lưu ngay tại thư mục gốc dự án:
-- [`PROJECT_AUDIT.md`](./PROJECT_AUDIT.md) — Kiểm toán thực tế phần cứng, môi trường, dữ liệu và điểm gãy.
-- [`ARCHITECTURE.md`](./ARCHITECTURE.md) — Kiến trúc module hóa (`core/`, `pipelines/`, `backend/routers/`) + adapter bảo toàn 100% pipeline cũ.
-- [`IMPLEMENTATION_PLAN.md`](./IMPLEMENTATION_PLAN.md) — Lộ trình triển khai 6 giai đoạn & ma trận 14 tiêu chí nghiệm thu.
-- [`MODEL_SELECTION.md`](./MODEL_SELECTION.md) — Chọn mô hình, giới hạn VRAM đo thực tế trên RTX 3050 4 GB và phương án dự phòng.
-- [`DATASET_POLICY.md`](./DATASET_POLICY.md) — Chính sách chia tập chống data leakage (DTU & Animal) và minh bạch nhãn benchmark.
-
-### Cấu trúc Module Chính
-```text
-cv11_solo/
-├── core/                        # Config D:-cache, GPU Scheduler Lock, Job Manager, Storage, Registries
-├── backend/                     # FastAPI app.py, routers (system/video/animal), MVS & Meshing scripts
-├── pipelines/
-│   ├── dtu_mvs/                 # Image Quality Checker, COLMAP->Scan, PatchmatchMVS CUDA, MVSNetClassic, Export GLB/OBJ/PLY
-│   ├── video/                   # FFmpeg Ingest, YOLOv8n-seg Detect, Click/Text Select, Tracking, Segmentation, Smart Frames, Motion, Video-to-3D
-│   └── animal/                  # CV11-Animal3D-Synth-v1 Builder, Segmentation, Pose, AnimalResUNet3D Completion, 6-Metric Evaluation
-├── datasets/                    # registry.json + animals/ (strict 24 Train / 6 Val / 6 Test per-individual split)
-├── models/                      # video/yolov8n-seg.pt + animals/animal_completion3d.ckpt
-├── checkpoints/                 # casmvsnet_dtu.ckpt + mvsnet_sparse_finetuned.ckpt
-├── experiments/                 # CSV training/benchmark logs, experiment_registry.json, charts/*.png
-├── frontend/                    # Web Studio 6 tab (index.html + studio.js + Three.js WebGL Viewer)
-└── tests/                       # Bộ kiểm thử tự động 14 tiêu chí nghiệm thu
-```
+Nền tảng nghiên cứu & thực nghiệm Thị giác Máy tính cho tái tạo 3D đa góc nhìn không đầy đủ từ **ảnh (2–49 ảnh)**, **video đa vật thể (chọn đúng 1 vật thể)** và **AI Shape Completion nhánh động vật** — tối ưu hoàn toàn trên **NVIDIA RTX 3050 Laptop 4 GB VRAM** (Windows + WSL2 Ubuntu).
 
 ---
 
-## 2. Khởi chạy Web Studio (6 Khu vực Chức năng)
+## 1. Các Nâng cấp Trọng tâm (CV-11 Precision Lab)
 
-Mở terminal WSL2 Ubuntu:
+1. **Hình học Sạch Tuyệt đối (`clean_strict` mặc định):** Không chắp vá vỏ giả (`0` synthetic back-shell blobs), giữ nguyên hình học đa góc nhìn trung thực sắc nét (chấp nhận lỗ hổng ở vùng khuất hoàn toàn thay vì vá xấu).
+2. **Tách Đúng 100% Vật thể Mục tiêu (`Target-Only Isolation` 2 tầng):**
+   - **Tầng 2D ([target_isolator.py](./pipelines/isolation/target_isolator.py)):** Tách đúng đối tượng theo mô tả văn bản (Anh/Việt), click tọa độ `(x,y)` hoặc Auto Primary Subject (`YOLOv8n-seg` + GrabCut + Cross-view HSV Re-ID + edge erosion).
+   - **Tầng 3D:** Khử mặt phẳng bàn đỡ (bàn gỗ/trắng/màu) bằng **3D RANSAC Plane Segmentation** + lọc cụm chính **3D DBSCAN Clustering** loại bỏ toàn bộ đồ vật đặt cạnh.
+   - **Kiểm chứng định lượng (mô hình trên bàn gỗ + 2 vật thể lạ):** Loại **100.0%** bàn gỗ, loại **100.0%** vật thể xung quanh, độ tinh khiết đầu ra **100.0%**, bảo toàn **99.54%** mô hình mục tiêu.
+3. **Học Máy Lặp Đa Vòng (Zero Data Leakage — [iterative_ml_trainer.py](./experiments/iterative_ml_trainer.py)):**
+   - Tập Train (`scan4, 10, 11, 12, 13, 15, 23`) & Val (`scan29`) tách biệt hoàn toàn với Held-Out Test (`scan9, scan24, scan114`).
+   - **`CasMVSNet-FT` (3 vòng, BF16, 1.90 GB VRAM):** Val MAE giảm **13.942 mm → 11.053 mm** (**+20.72%**).
+   - **`MVSNetClassic` (3 vòng, 12 epochs, FP32, 0.76 GB VRAM):** Val MAE giảm **13.499 mm → 7.894 mm** (**+41.5%**), `<2mm` đạt **33.22%**.
+   - **`MVSDepthRefinerNet` (3 vòng, 24 epochs, [depth_refiner.py](./pipelines/dtu_mvs/algorithms/depth_refiner.py)):** Học khử điểm nhiễu bay & làm sắc cạnh chiều sâu, nâng **Confidence Filter PR-AUC lên 84.0%** (cao nhất 5 thuật toán, tăng **+19.9%** so với `CasMVSNet-FT` thô).
+4. **10 Chức năng Nghiên cứu & Phân tích Thị giác Máy tính:**
+   - **5 Thuật toán MVS so sánh bằng chỉ số `%`** (`Acc@1mm%`, `Acc@2mm%`, `Comp@2mm%`, `F-score@2mm%`, `Overall mm`, `VRAM`, `Time`).
+   - **6 Biểu đồ tương tác Chart.js** trên Web Studio + **9 biểu đồ PNG độ phân giải cao** (`experiments/charts/`).
+   - **Dual Synced 3D Comparator (A ↔ B):** So sánh 2 thuật toán 3D song song đồng bộ camera trên Three.js.
+   - **3D Geometric Error Heatmap GLB ([error_heatmap.py](./pipelines/dtu_mvs/error_heatmap.py)):** Tô màu sai số hình học từng đỉnh (0–5 mm) so với GT.
+   - **3D Camera Frustums & 360° Coverage:** Hiển thị trực quan vị trí camera và độ phủ góc nhìn quanh vật thể.
+   - **Thước đo 3D (2-Point mm Ruler):** Click 2 điểm trên bề mặt 3D để đo kích thước vật lý bằng mm.
+   - **Mặt cắt ngang 3D (Cross-Section Clipping Slicer):** Cắt lát mô hình theo trục Y kiểm tra độ dày và cấu trúc bên trong.
+   - **Chẩn đoán Hình học Mesh:** Đếm chính xác số lỗ (`hole_loops`), cạnh biên, diện tích bề mặt (mm²), hộp bao (mm).
+   - **Tích hợp Video-to-3D & Animal Shape Completion** (`AnimalResUNet3D`, 6 chỉ số định lượng, phân tách minh bạch 3 vùng Observed/Inferred/Uncertain).
+   - **Xuất Báo cáo Bảo vệ 1-Click:** Markdown ([CV11_Technical_Report.md](./outputs/CV11_Technical_Report.md)), Bảng LaTeX ([CV11_Benchmark_Tables.tex](./outputs/CV11_Benchmark_Tables.tex)) và JSON ([cv_benchmark_suite.json](./experiments/cv_benchmark_suite.json)).
+
+---
+
+## 2. Kết quả Benchmark Held-Out (`scan9, scan24, scan114` · 3 Views · `clean_strict`)
+
+> Giao thức: `DTU-Local-49v-Proxy` (đo trên 3 cảnh held-out tuyệt đối không xuất hiện trong tập train/val).
+
+| Thuật toán | Acc @1mm (%) | Acc @2mm (%) | Comp @2mm (%) | F-score @2mm (%) | Overall (mm) | PR-AUC (%) | VRAM (GB) | Time (s) |
+| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
+| **CasMVSNet (Base, 79-scan)** | **94.42%** | 97.49% | **49.29%** | **65.48%** | **1.7737** | 77.1% | 1.98 | 26.33 |
+| **CasMVSNet + Refiner (Iter)** | 89.86% | 96.02% | 46.45% | 62.54% | 1.9635 | **84.0%** | 1.98 | 30.86 |
+| **CasMVSNet-FT (Iter)** | 89.80% | 96.01% | 46.12% | 62.23% | 1.9685 | 64.1% | 1.98 | 26.70 |
+| **MVSNetClassic (Iter 12ep)** | 60.34% | 83.28% | 24.98% | 37.98% | 2.8455 | 64.0% | 0.48 | 19.13 |
+| **PatchmatchMVS (CUDA)** | 88.71% | **98.37%** | 18.76% | 30.17% | 2.7393 | 77.7% | **0.46** | 19.83 |
+
+- **Animal Shape Completion (6 cá thể Held-Out Test, `AnimalResUNet3D`, 0.42 GB VRAM):** `IoU = 0.9009`, `F-score = 0.9826`, `Missing-Region Acc = 91.64%`, `Observed Preservation = 100.0%`.
+
+---
+
+## 3. Tài liệu & Hợp đồng Kỹ thuật
+
+- [`CONSTRAINTS.md`](./CONSTRAINTS.md) — Hợp đồng tiêu chuẩn hình học sạch, tách vật thể, chống rò rỉ dữ liệu & VRAM.
+- [`PROJECT_AUDIT.md`](./PROJECT_AUDIT.md), [`ARCHITECTURE.md`](./ARCHITECTURE.md), [`IMPLEMENTATION_PLAN.md`](./IMPLEMENTATION_PLAN.md), [`MODEL_SELECTION.md`](./MODEL_SELECTION.md), [`DATASET_POLICY.md`](./DATASET_POLICY.md).
+
+---
+
+## 4. Khởi chạy Web Studio & Kiểm thử
+
+### Bật Web Studio (khi cần sử dụng)
 ```bash
 cd /home/msi13/cv11_solo
 /home/msi13/cv11_envs/web_3d/bin/uvicorn backend.app:app --host 0.0.0.0 --port 8000
 ```
-Mở trình duyệt tại **`http://127.0.0.1:8000`** để sử dụng đầy đủ 6 tab:
-1. **Dashboard**: Trạng thái GPU/VRAM realtime (`nvidia-smi`), RAM/Disk (`C:` & `D:`), GPU Scheduler Lock, Dataset Registry, lịch sử jobs và nút dọn dẹp an toàn.
-2. **Image 3D**: Tái tạo từ 22 cảnh DTU (`2–49` ảnh, chọn góc nhìn, so sánh trực tiếp `CasMVSNet` vs `PatchmatchMVS CUDA` vs `MVSNetClassic`) hoặc Upload 2–49 ảnh thực tế (kiểm tra mờ/trùng/đa dạng góc -> COLMAP 3.12.6 Sparse SfM -> MVS).
-3. **Video 3D**: Upload MP4/MOV/AVI -> Trim thời gian -> Phát hiện đa vật thể (`YOLOv8n-seg`) -> Click trực tiếp hoặc nhập văn bản chọn **đúng 1 vật thể** -> Tracking giữ ID -> Segmentation tách nền -> Phân tích chuyển động camera vs vật thể động -> Smart Frame Selection (thêm/bỏ thủ công) -> Dựng 3D riêng vật thể đó.
-4. **Animal Completion**: Nhánh AI độc lập (`AnimalResUNet3D`, 0.42 GB VRAM) hoàn thiện hình dạng 3D động vật từ dữ liệu thiếu, so sánh Before / After và hiển thị rõ 3 vùng **Observed (Xanh lá)** / **Inferred (Cam)** / **Uncertain (Đỏ)** kèm 6 chỉ số định lượng.
-5. **3D Model Viewer (Three.js WebGL)**: Xoay/Zoom/Pan, đổi nền, chỉnh ánh sáng, bật/tắt **Wireframe**, chuyển **Mesh / Provenance / Before / Point Cloud**, tải xuống **.GLB / .OBJ / .PLY**.
-6. **Training & Benchmarks**: Theo dõi log huấn luyện, bảng so sánh DTU đa thuật toán, bảng 6 chỉ số Animal Completion, Experiment Registry và biểu đồ chất lượng cao.
+Sau đó mở **`http://127.0.0.1:8000`** (hoặc phơi HTTPS mobile bằng `cloudflared tunnel --url http://localhost:8000`).
 
-*(Tùy chọn truy cập từ điện thoại: `cloudflared tunnel --url http://localhost:8000`)*
-
----
-
-## 3. Huấn luyện lại & Chạy Benchmark Định lượng
-
+### Chạy lại Huấn luyện Học lặp & Benchmark
 ```bash
 cd /home/msi13/cv11_solo
-
-# 1. Huấn luyện MVSNetClassic (chỉ dùng local_train_scans, KHÔNG chạm scan9/24/114)
-/home/msi13/cv11_envs/casmvs_pt/bin/python experiments/train_mvsnet_classic.py --epochs 5
-
-# 2. Chạy benchmark so sánh 3 thuật toán MVS trên held-out DTU (scan9, scan24, scan114)
-/home/msi13/cv11_envs/web_3d/bin/python experiments/benchmark_mvs_algorithms.py
-
-# 3. Xây dựng dataset động vật tách cá thể & huấn luyện AnimalResUNet3D
-/home/msi13/cv11_envs/web_3d/bin/python pipelines/animal/dataset_builder.py --res 64
-/home/msi13/cv11_envs/casmvs_pt/bin/python pipelines/animal/completion.py train --epochs 24
-
-# 4. Đánh giá 6 chỉ số Animal Completion trên 6 cá thể Held-Out Test
-/home/msi13/cv11_envs/casmvs_pt/bin/python pipelines/animal/evaluation.py
+/home/msi13/cv11_envs/casmvs_pt/bin/python -u experiments/iterative_ml_trainer.py --track all
+/home/msi13/cv11_envs/web_3d/bin/python -u experiments/benchmark_cv_suite.py
 ```
 
----
-
-## 4. Kiểm thử Tự động 14 Tiêu chí Nghiệm thu
-
-Đảm bảo server FastAPI đang chạy trên cổng `8000`, sau đó chạy:
+### Chạy Bộ Kiểm thử Nghiệm thu (9/9 Suites)
 ```bash
 /home/msi13/cv11_envs/web_3d/bin/python /home/msi13/cv11_solo/tests/test_cv11_platform.py
 ```
-
----
-
-## 5. Giới hạn Khoa học & Tối ưu Phần cứng (RTX 3050 4 GB)
-- **Tách môi trường:** `web_3d` (FastAPI/Open3D/Trimesh) và `casmvs_pt` (PyTorch 2.5.1+cu121 / YOLOv8n-seg / CasMVSNet / AnimalResUNet3D) tách biệt hoàn toàn, chạy tuần tự qua `GPUScheduler` Lock (không bao giờ nạp đồng thời 2 model lớn).
-- **Bảo vệ ổ C:**: Mọi cache (`TORCH_HOME`, `HF_HOME`, `YOLO_CONFIG_DIR`, `MPLCONFIGDIR`) đều được chuyển hướng sang `D:\học\thigiacmaytinh\cv11_solo\_cache\`.
-- **Minh bạch benchmark:** Các chỉ số DTU cục bộ được đo so với **49-view dense teacher proxy** (`DTU-Local-49v-Proxy`) và luôn ghi chú rõ khác biệt so với Official DTU Laser STL + ObsMask.

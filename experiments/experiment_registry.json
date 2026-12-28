@@ -321,5 +321,205 @@
     },
     "notes": "Strict per-individual held-out test evaluation across all 6 required metrics",
     "error": null
+  },
+  {
+    "exp_id": "iterative_ml_train_20261228_215005_cfc5",
+    "timestamp": "2026-12-28 21:50:05",
+    "branch": "iterative_ml_train",
+    "model": "CasMVSNet-Iterative-FT",
+    "code_commit": "e89ad33",
+    "checkpoint": "/mnt/d/học/thigiacmaytinh/cv11_solo/checkpoints/casmvsnet_iterative_best.ckpt",
+    "dataset": "DTU-Local-49v-Proxy",
+    "split": "train=7scans,val=scan29 (ZERO overlap with held-out scan9/24/114)",
+    "config": {
+      "rounds": 3,
+      "epochs": 6,
+      "edge_gradient_loss": 0.25,
+      "amp_fp16": true
+    },
+    "seed": 42,
+    "gpu": "NVIDIA GeForce RTX 3050 Laptop GPU",
+    "vram_peak_gb": 1.9,
+    "runtime_sec": 375.0,
+    "metrics": {
+      "baseline_val_mae_mm": 13.942,
+      "best_val_mae_mm": 11.053,
+      "mae_improvement_pct": 20.72,
+      "best_val_acc2mm_pct": 18.18
+    },
+    "notes": "3-round progressive sparse-view fine-tuning with non-degrading best-ckpt selection",
+    "error": null
+  },
+  {
+    "exp_id": "iterative_ml_train_20261228_215717_0c66",
+    "timestamp": "2026-12-28 21:57:17",
+    "branch": "iterative_ml_train",
+    "model": "MVSNetClassic-Iterative-12ep",
+    "code_commit": "e89ad33",
+    "checkpoint": "/mnt/d/học/thigiacmaytinh/cv11_solo/checkpoints/mvsnet_sparse_finetuned.ckpt",
+    "dataset": "DTU-Local-49v-Proxy",
+    "split": "train=7scans,val=scan29 (ZERO overlap with held-out scan9/24/114)",
+    "config": {
+      "rounds": 3,
+      "epochs": 12,
+      "resolution": "384x288",
+      "edge_loss": 0.3
+    },
+    "seed": 42,
+    "gpu": "NVIDIA GeForce RTX 3050 Laptop GPU",
+    "vram_peak_gb": 0.76,
+    "runtime_sec": 429.2,
+    "metrics": {
+      "best_val_mae_mm": 7.894,
+      "best_val_acc2mm_pct": 33.22
+    },
+    "notes": "Multi-round iterative MVSNetClassic with edge-gradient loss (FP32 cost volume)",
+    "error": null
+  },
+  {
+    "exp_id": "iterative_ml_train_20261228_220239_9fd5",
+    "timestamp": "2026-12-28 22:02:39",
+    "branch": "iterative_ml_train",
+    "model": "MVSDepthRefinerNet-24ch",
+    "code_commit": "e89ad33",
+    "checkpoint": "/mnt/d/học/thigiacmaytinh/cv11_solo/checkpoints/depth_refiner_best.ckpt",
+    "dataset": "DTU-Local-49v-Proxy",
+    "split": "train=7scans,val=scan29 (ZERO overlap with held-out scan9/24/114)",
+    "config": {
+      "rounds": 3,
+      "epochs": 24,
+      "inlier_threshold_mm": 2.5
+    },
+    "seed": 42,
+    "gpu": "NVIDIA GeForce RTX 3050 Laptop GPU",
+    "vram_peak_gb": 2.26,
+    "runtime_sec": 250.8,
+    "metrics": {
+      "raw_val_mae_mm": 3.612,
+      "refined_val_mae_mm": 3.56,
+      "inlier_outlier_f1_pct": 75.22
+    },
+    "notes": "Learned residual depth sharpener + outlier probability classifier (suppresses table/bg bleed)",
+    "error": null
+  },
+  {
+    "exp_id": "cv_4algo_benchmark_20261228_225312_72f7",
+    "timestamp": "2026-12-28 22:53:12",
+    "branch": "cv_4algo_benchmark",
+    "model": "casmvsnet_refined",
+    "code_commit": "e89ad33",
+    "checkpoint": "",
+    "dataset": "DTU-Local-49v-Proxy",
+    "split": "held_out_test=['scan9', 'scan24', 'scan114'] (clean_strict)",
+    "config": {},
+    "seed": 42,
+    "gpu": "NVIDIA GeForce RTX 3050 Laptop GPU",
+    "vram_peak_gb": 1.98,
+    "runtime_sec": 30.86,
+    "metrics": {
+      "acc_1mm_pct": 89.86,
+      "acc_2mm_pct": 96.02,
+      "comp_2mm_pct": 46.45,
+      "f_score_2mm_pct": 62.54,
+      "3v_overall_mm": 1.9635
+    },
+    "notes": "Full multi-algorithm percentage benchmark (clean_strict non-patched geometry)",
+    "error": null
+  },
+  {
+    "exp_id": "cv_4algo_benchmark_20261228_225312_f564",
+    "timestamp": "2026-12-28 22:53:12",
+    "branch": "cv_4algo_benchmark",
+    "model": "casmvsnet_ft",
+    "code_commit": "e89ad33",
+    "checkpoint": "",
+    "dataset": "DTU-Local-49v-Proxy",
+    "split": "held_out_test=['scan9', 'scan24', 'scan114'] (clean_strict)",
+    "config": {},
+    "seed": 42,
+    "gpu": "NVIDIA GeForce RTX 3050 Laptop GPU",
+    "vram_peak_gb": 1.98,
+    "runtime_sec": 26.7,
+    "metrics": {
+      "acc_1mm_pct": 89.8,
+      "acc_2mm_pct": 96.01,
+      "comp_2mm_pct": 46.12,
+      "f_score_2mm_pct": 62.23,
+      "3v_overall_mm": 1.9685
+    },
+    "notes": "Full multi-algorithm percentage benchmark (clean_strict non-patched geometry)",
+    "error": null
+  },
+  {
+    "exp_id": "cv_4algo_benchmark_20261228_225312_b4f5",
+    "timestamp": "2026-12-28 22:53:12",
+    "branch": "cv_4algo_benchmark",
+    "model": "casmvsnet",
+    "code_commit": "e89ad33",
+    "checkpoint": "",
+    "dataset": "DTU-Local-49v-Proxy",
+    "split": "held_out_test=['scan9', 'scan24', 'scan114'] (clean_strict)",
+    "config": {},
+    "seed": 42,
+    "gpu": "NVIDIA GeForce RTX 3050 Laptop GPU",
+    "vram_peak_gb": 1.98,
+    "runtime_sec": 26.33,
+    "metrics": {
+      "acc_1mm_pct": 94.42,
+      "acc_2mm_pct": 97.49,
+      "comp_2mm_pct": 49.29,
+      "f_score_2mm_pct": 65.48,
+      "3v_overall_mm": 1.7737
+    },
+    "notes": "Full multi-algorithm percentage benchmark (clean_strict non-patched geometry)",
+    "error": null
+  },
+  {
+    "exp_id": "cv_4algo_benchmark_20261228_225313_e45e",
+    "timestamp": "2026-12-28 22:53:13",
+    "branch": "cv_4algo_benchmark",
+    "model": "patchmatch",
+    "code_commit": "e89ad33",
+    "checkpoint": "",
+    "dataset": "DTU-Local-49v-Proxy",
+    "split": "held_out_test=['scan9', 'scan24', 'scan114'] (clean_strict)",
+    "config": {},
+    "seed": 42,
+    "gpu": "NVIDIA GeForce RTX 3050 Laptop GPU",
+    "vram_peak_gb": 0.46,
+    "runtime_sec": 19.83,
+    "metrics": {
+      "acc_1mm_pct": 88.71,
+      "acc_2mm_pct": 98.37,
+      "comp_2mm_pct": 18.76,
+      "f_score_2mm_pct": 30.17,
+      "3v_overall_mm": 2.7393
+    },
+    "notes": "Full multi-algorithm percentage benchmark (clean_strict non-patched geometry)",
+    "error": null
+  },
+  {
+    "exp_id": "cv_4algo_benchmark_20261228_225313_a63c",
+    "timestamp": "2026-12-28 22:53:13",
+    "branch": "cv_4algo_benchmark",
+    "model": "mvsnet",
+    "code_commit": "e89ad33",
+    "checkpoint": "",
+    "dataset": "DTU-Local-49v-Proxy",
+    "split": "held_out_test=['scan9', 'scan24', 'scan114'] (clean_strict)",
+    "config": {},
+    "seed": 42,
+    "gpu": "NVIDIA GeForce RTX 3050 Laptop GPU",
+    "vram_peak_gb": 0.48,
+    "runtime_sec": 19.13,
+    "metrics": {
+      "acc_1mm_pct": 60.34,
+      "acc_2mm_pct": 83.28,
+      "comp_2mm_pct": 24.98,
+      "f_score_2mm_pct": 37.98,
+      "3v_overall_mm": 2.8455
+    },
+    "notes": "Full multi-algorithm percentage benchmark (clean_strict non-patched geometry)",
+    "error": null
   }
 ]

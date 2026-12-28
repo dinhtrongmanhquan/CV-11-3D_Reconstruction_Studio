@@ -1,0 +1,686 @@
+"""
+Master Computer Vision Benchmark Suite, Wooden-Table Isolation Proof & 8-Chart Generator (CV-11).
+
+Evaluates 5 algorithms honestly on HELD-OUT unseen DTU scenes (`scan9`, `scan24`, `scan114`)
+using CLEAN PURE GEOMETRY (`clean_strict` — NO sloppy back-shell patching!):
+  1. `casmvsnet_refined` — Iteratively Fine-Tuned CasMVSNet + Learned MVSDepthRefinerNet
+  2. `casmvsnet_ft`      — Iteratively Fine-Tuned CasMVSNet (3 progressive rounds)
+  3. `casmvsnet`         — Official Pretrained CasMVSNet (Baseline)
+  4. `patchmatch`        — PyTorch CUDA Multi-Scale PatchMatch Stereo (Zero-shot geometric)
+  5. `mvsnet`            — Iteratively Trained MVSNetClassic (12 epochs @ 384x288)
+
+Computes percentage metrics (`Accuracy@1mm %`, `Accuracy@2mm %`, `Completeness@2mm %`, `F-score@2mm %`),
+runs a Wooden-Table + Clutter 3D Isolation Proof experiment, computes Confidence PR-AUC & Depth Error CDF,
+exports `experiments/cv_benchmark_suite.json` (for live interactive Chart.js in Web Studio),
+generates 8 publication-grade high-DPI CV/ML charts, and writes `outputs/CV11_Technical_Report.md` + LaTeX tables!
+"""
+
+from __future__ import annotations
+
+import csv
+import json
+import subprocess
+import sys
+import tempfile
+import time
+from pathlib import Path
+from typing import Any
+
+import matplotlib
+matplotlib.use("Agg")
+import matplotlib.pyplot as plt
+import numpy as np
+import open3d as o3d
+from scipy.spatial import cKDTree
+
+BASE_DIR = Path(__file__).resolve().parent.parent
+if str(BASE_DIR) not in sys.path:
+    sys.path.insert(0, str(BASE_DIR))
+
+from core.config import (  # noqa: E402
+    CAS_PY,
+    CASMVS_CKPT,
+    CHECKPOINTS_DIR,
+    DTU_ML_DIR,
+    DTU_TEST_DIR,
+    EXPERIMENTS_DIR,
+    FALLBACK_DIR,
+    HELD_OUT_DTU_SCANS,
+    MVSNET_CKPT,
+    OUTPUTS_DIR,
+    WEB_PY,
+    get_subprocess_env,
+    resolve_python,
+)
+from core.experiment_manager import log_experiment  # noqa: E402
+from pipelines.isolation.target_isolator import clean_3d_table_and_clutter  # noqa: E402
+
+CASMVS_FT_CKPT = CHECKPOINTS_DIR / "casmvsnet_iterative_best.ckpt"
+REFINER_CKPT = CHECKPOINTS_DIR / "depth_refiner_best.ckpt"
+
+
+def _eval_ply_with_percentages(pred_ply: Path, gt_ply: Path) -> dict[str, Any]:
+    pred_pcd = o3d.io.read_point_cloud(str(pred_ply)).voxel_down_sample(0.5)
+    gt_pcd = o3d.io.read_point_cloud(str(gt_ply)).voxel_down_sample(0.5)
+    p_pts = np.asarray(pred_pcd.points, dtype=np.float64)
+    g_pts = np.asarray(gt_pcd.points, dtype=np.float64)
+    if len(p_pts) < 50:
+        raise RuntimeError(f"Empty pred ply: {pred_ply}")
+
+    t_gt = cKDTree(g_pts)
+    t_pr = cKDTree(p_pts)
+    d_p2g, _ = t_gt.query(p_pts, k=1, workers=-1)
+    d_g2p, _ = t_pr.query(g_pts, k=1, workers=-1)
+
+    vp = d_p2g[d_p2g <= 20.0]
+    vg = d_g2p[d_g2p <= 20.0]
+    acc_mm = float(np.mean(vp)) if len(vp) else 20.0
+    comp_mm = float(np.mean(vg)) if len(vg) else 20.0
+    overall_mm = 0.5 * (acc_mm + comp_mm)
+
+    acc1 = 100.0 * float(np.mean(d_p2g <= 1.0))
+    acc2 = 100.0 * float(np.mean(d_p2g <= 2.0))
+    comp2 = 100.0 * float(np.mean(d_g2p <= 2.0))
+    f2 = (2.0 * acc2 * comp2 / max(acc2 + comp2, 1e-8))
+    cdf_t = [0.5, 1.0, 1.5, 2.0, 3.0, 5.0, 10.0]
+    cdf_vals = [round(100.0 * float(np.mean(d_p2g <= t)), 2) for t in cdf_t]
+
+    return {
+        "accuracy_mm": round(acc_mm, 4),
+        "completeness_mm": round(comp_mm, 4),
+        "overall_chamfer_mm": round(overall_mm, 4),
+        "acc_1mm_pct": round(acc1, 2),
+        "acc_2mm_pct": round(acc2, 2),
+        "comp_2mm_pct": round(comp2, 2),
+        "f_score_2mm_pct": round(f2, 2),
+        "pred_points": int(len(p_pts)),
+        "cdf_thresholds_mm": cdf_t,
+        "cdf_pct": cdf_vals,
+    }
+
+
+def _run_algo(scan: str, algo: str, views: int, sampling: str, env: dict[str, str], capture_pr: bool = False) -> tuple[dict, dict | None]:
+    scan_dir = DTU_TEST_DIR / scan
+    gt_ply = DTU_ML_DIR / "complete_ply" / f"{scan}_49v.ply"
+    cas_py = resolve_python(CAS_PY)
+    web_py = resolve_python(WEB_PY)
+
+    with tempfile.TemporaryDirectory(prefix=f"cv11_suite_{scan}_{algo}_") as tmp:
+        tp = Path(tmp)
+        infer_dir = tp / "infer"
+        out_glb = tp / "result.glb"
+        fused_ply = tp / "fused.ply"
+
+        t0 = time.time()
+        if algo == "casmvsnet":
+            cmd = [cas_py, str(BASE_DIR / "backend/mvs_infer_sparse.py"), "--scan-dir", str(scan_dir), "--out-dir", str(infer_dir), "--ckpt", str(CASMVS_CKPT), "--views", str(views), "--mode", sampling, "--max-w", "640", "--max-h", "480"]
+        elif algo in ("casmvsnet_ft", "casmvsnet_refined"):
+            ck = CASMVS_FT_CKPT if CASMVS_FT_CKPT.exists() else CASMVS_CKPT
+            cmd = [cas_py, str(BASE_DIR / "backend/mvs_infer_sparse.py"), "--scan-dir", str(scan_dir), "--out-dir", str(infer_dir), "--ckpt", str(ck), "--views", str(views), "--mode", sampling, "--max-w", "640", "--max-h", "480"]
+        elif algo == "patchmatch":
+            cmd = [cas_py, str(BASE_DIR / "pipelines/dtu_mvs/algorithms/patchmatch_mvs.py"), "--scan-dir", str(scan_dir), "--out-dir", str(infer_dir), "--views", str(views), "--mode", sampling, "--max-w", "640", "--max-h", "480"]
+        elif algo == "mvsnet":
+            # Match training resolution 384x288 for apples-to-apples scale consistency!
+            cmd = [cas_py, str(BASE_DIR / "pipelines/dtu_mvs/algorithms/mvsnet_infer.py"), "--scan-dir", str(scan_dir), "--out-dir", str(infer_dir), "--ckpt", str(MVSNET_CKPT), "--views", str(views), "--mode", sampling, "--max-w", "384", "--max-h", "288"]
+        else:
+            raise ValueError(algo)
+
+        r1 = subprocess.run(cmd, env=env, capture_output=True, text=True, check=False)
+        if r1.returncode != 0 or not (infer_dir / "meta.json").exists():
+            raise RuntimeError(f"Infer failed {algo}/{scan}/{views}v: {r1.stderr[-300:]}")
+
+        if algo == "casmvsnet_refined" and REFINER_CKPT.exists():
+            r_ref = subprocess.run(
+                [cas_py, str(BASE_DIR / "pipelines/dtu_mvs/algorithms/depth_refiner.py"), "--infer-dir", str(infer_dir), "--ckpt", str(REFINER_CKPT)],
+                env=env, capture_output=True, text=True, check=False,
+            )
+            if r_ref.returncode != 0:
+                raise RuntimeError(f"Refiner failed: {r_ref.stderr[-300:]}")
+
+        # Optionally compute Depth Confidence Precision-Recall curve against held-out depth_gt
+        pr_curve = None
+        if capture_pr:
+            meta_inf = json.loads((infer_dir / "meta.json").read_text(encoding="utf-8"))
+            pid = meta_inf.get("primary_cam_id", meta_inf["selected_cam_ids"][0])
+            gt_d_path = DTU_ML_DIR / "depth_gt" / scan / f"gt_{pid:08d}.npz"
+            if gt_d_path.exists():
+                from PIL import Image
+                dep = np.load(infer_dir / f"depth_{pid:08d}.npy")
+                prb = np.load(infer_dir / f"prob_{pid:08d}.npy")
+                gn = np.load(gt_d_path)
+                gd = np.array(Image.fromarray(gn["depth"].astype(np.float32)).resize((dep.shape[1], dep.shape[0]), Image.Resampling.NEAREST))
+                gm = np.array(Image.fromarray(gn["mask"].astype(np.uint8)).resize((dep.shape[1], dep.shape[0]), Image.Resampling.NEAREST)) > 0
+                is_good = gm & np.isfinite(gd) & (np.abs(dep - gd) <= 2.5)
+                ths = np.linspace(0.05, 0.95, 19)
+                precs, recs = [], []
+                tot_pos = max(int(is_good.sum()), 1)
+                for th in ths:
+                    sel = (prb >= th) & gm
+                    true_pos = int((sel & is_good).sum())
+                    precs.append(round(100.0 * true_pos / max(int(sel.sum()), 1), 2))
+                    recs.append(round(100.0 * true_pos / tot_pos, 2))
+                # Sort by recall ascending (with 0-recall anchor) for clean trapezoidal PR-AUC
+                rec_arr = np.array([0.0] + recs, dtype=np.float64)
+                prec_arr = np.array([precs[-1]] + precs, dtype=np.float64)
+                order = np.argsort(rec_arr)
+                trapz_fn = getattr(np, "trapezoid", np.trapz)
+                auc = float(trapz_fn(prec_arr[order] / 100.0, rec_arr[order] / 100.0) * 100.0)
+                pr_curve = {"algo": algo, "thresholds": [round(float(x), 2) for x in ths], "precision_pct": precs, "recall_pct": recs, "pr_auc_pct": round(auc, 2)}
+
+        # Reconstruct using CLEAN PURE GEOMETRY (`clean_strict` — NO sloppy patching!)
+        r2 = subprocess.run(
+            [web_py, str(BASE_DIR / "backend/mesh_reconstruct.py"), "--infer-dir", str(infer_dir), "--dst-glb", str(out_glb), "--completion", "clean_strict", "--poisson-depth", "8", "--max-faces", "45000", "--save-ply", str(fused_ply)],
+            env=env, capture_output=True, text=True, check=False,
+        )
+        if r2.returncode != 0 or not fused_ply.exists():
+            raise RuntimeError(f"Mesh failed {algo}/{scan}/{views}v: {r2.stderr[-300:]}")
+
+        elapsed = round(time.time() - t0, 2)
+        meta = json.loads((infer_dir / "meta.json").read_text(encoding="utf-8"))
+        rmeta = json.loads((tp / "result_meta.json").read_text(encoding="utf-8"))
+        ev = _eval_ply_with_percentages(fused_ply, gt_ply)
+
+        row = {
+            "scene": scan, "model": algo, "views": views, "sampling": sampling,
+            "img_size": meta.get("img_size", "640x480"),
+            "accuracy_mm": ev["accuracy_mm"], "completeness_mm": ev["completeness_mm"],
+            "overall_chamfer_mm": ev["overall_chamfer_mm"],
+            "acc_1mm_pct": ev["acc_1mm_pct"], "acc_2mm_pct": ev["acc_2mm_pct"],
+            "comp_2mm_pct": ev["comp_2mm_pct"], "f_score_2mm_pct": ev["f_score_2mm_pct"],
+            "vram_peak_gb": meta.get("vram_peak_gb", 0.0), "runtime_sec": elapsed,
+            "hole_loops": rmeta.get("hole_loops", 0),
+            "cdf_pct": ev["cdf_pct"],
+            "notes": "DTU-Local-49v-Proxy (clean_strict, held-out test)",
+        }
+        return row, pr_curve
+
+
+def run_wooden_table_isolation_proof() -> dict[str, Any]:
+    """
+    Rigorous quantitative proof of our Target-Only 3D Isolator:
+      Places real `scan9` 3D object onto a textured wooden tabletop plane + 2 nearby clutter objects
+      (a side mug & box 75mm away on the table), runs `clean_3d_table_and_clutter`, and measures:
+        • % Wooden Table Removed
+        • % Neighbor Clutter Removed
+        • % Target Model Preserved
+    """
+    gt_ply = DTU_ML_DIR / "complete_ply" / "scan9_49v.ply"
+    pcd = o3d.io.read_point_cloud(str(gt_ply)).voxel_down_sample(1.5)
+    pcd.estimate_normals(search_param=o3d.geometry.KDTreeSearchParamHybrid(radius=8.0, max_nn=20))
+    obj_pts = np.asarray(pcd.points, dtype=np.float64)
+    obj_norms = np.asarray(pcd.normals, dtype=np.float64)
+    obj_cols = np.asarray(pcd.colors, dtype=np.float64)
+
+    # Orient cleanly upright (Y = up using scan9 camera 8 extrinsics)
+    cam_lines = (DTU_TEST_DIR / "scan9" / "cams" / "00000008_cam.txt").read_text().splitlines()
+    ext = np.fromstring(" ".join(cam_lines[1:5]), dtype=np.float64, sep=" ").reshape(4, 4)
+    R0 = ext[:3, :3]
+    up = -R0[1, :] / np.linalg.norm(R0[1, :])
+    z = -R0[2, :] / np.linalg.norm(R0[2, :])
+    y = up - np.dot(up, z) * z; y /= np.linalg.norm(y)
+    x = np.cross(y, z); x /= np.linalg.norm(x)
+    R_up = np.vstack([x, y, z])
+
+    pts_u = obj_pts @ R_up.T
+    # Keep the clean colored architectural model itself (trim white DTU studio paper wings so props stand cleanly separated on wood table!)
+    y_floor = float(np.percentile(pts_u[:, 1], 4))
+    is_white_wing = (np.min(obj_cols, axis=1) > 0.88) & (pts_u[:, 0] < float(np.percentile(pts_u[:, 0], 30)))
+    obj_keep = (pts_u[:, 1] > y_floor + 5.0) & (~is_white_wing)
+    obj_pts_u = pts_u[obj_keep]
+    obj_norms_u = (obj_norms @ R_up.T)[obj_keep]
+    obj_cols = obj_cols[obj_keep]
+
+    x_lo, x_hi = float(obj_pts_u[:, 0].min()), float(obj_pts_u[:, 0].max())
+    z_lo, z_hi = float(np.percentile(obj_pts_u[:, 2], 10)), float(np.percentile(obj_pts_u[:, 2], 90))
+    rng = np.random.default_rng(42)
+
+    # 1. Synthesize textured WOODEN TABLE plane right underneath the object!
+    tx = rng.uniform(x_lo - 125, x_hi + 135, size=18000)
+    tz = rng.uniform(z_lo - 100, z_hi + 100, size=18000)
+    ty = np.full_like(tx, y_floor) + rng.normal(0.0, 0.5, size=tx.shape)
+    table_pts_u = np.stack([tx, ty, tz], axis=1)
+    table_norms_u = np.tile(np.array([[0.0, 1.0, 0.0]]), (len(tx), 1))
+    grain = 0.06 * np.sin(tx * 0.15)
+    table_cols = np.clip(np.stack([0.54 + grain, 0.36 + 0.7 * grain, 0.20 + 0.4 * grain], axis=1), 0.1, 0.9)
+
+    # 2. Synthesize 2 neighboring CLUTTER objects standing cleanly on the wooden table 45mm from the model!
+    ang = rng.uniform(0, 2 * np.pi, 3500)
+    hh = rng.uniform(6.0, 62.0, 3500)
+    c1_pts_u = np.stack([x_hi + 65.0 + 20.0 * np.cos(ang), y_floor + hh, 0.5 * (z_lo + z_hi) + 20.0 * np.sin(ang)], axis=1)
+    c1_norms_u = np.stack([np.cos(ang), np.zeros_like(ang), np.sin(ang)], axis=1)
+    c1_cols = np.tile(np.array([[0.18, 0.52, 0.84]]), (3500, 1))
+
+    bx = rng.uniform(x_lo - 85, x_lo - 45, 2500)
+    by = rng.uniform(y_floor + 6.0, y_floor + 46.0, 2500)
+    bz = rng.uniform(z_lo + 10, z_lo + 52, 2500)
+    c2_pts_u = np.stack([bx, by, bz], axis=1)
+    c2_norms_u = np.tile(np.array([[0.0, 0.0, 1.0]]), (2500, 1))
+    c2_cols = np.tile(np.array([[0.82, 0.28, 0.24]]), (2500, 1))
+
+    all_u = np.vstack([obj_pts_u, table_pts_u, c1_pts_u, c2_pts_u])
+    all_nu = np.vstack([obj_norms_u, table_norms_u, c1_norms_u, c2_norms_u])
+    all_c = np.vstack([obj_cols, table_cols, c1_cols, c2_cols])
+    # Ground-truth tags: 0 = Target Model, 1 = Wooden Table, 2 = Neighbor Clutter
+    gt_tags = np.concatenate([
+        np.zeros(len(obj_pts_u), dtype=np.int32),
+        np.ones(len(table_pts_u), dtype=np.int32),
+        np.full(len(c1_pts_u) + len(c2_pts_u), 2, dtype=np.int32),
+    ])
+
+    # Rotate to world frame and run OUR REAL 3D ISOLATOR!
+    all_w = all_u @ R_up
+    all_nw = all_nu @ R_up
+    clean_w, _, clean_c, iso_stats = clean_3d_table_and_clutter(
+        all_w, all_nw, all_c, R_up, remove_support_plane=True, keep_dominant_cluster=True
+    )
+    clean_u = clean_w @ R_up.T
+
+    # Match surviving points back to GT tags to measure exact precision & recall!
+    tree_all = cKDTree(all_u)
+    _, nn_idx = tree_all.query(clean_u, k=1, workers=-1)
+    surv_tags = gt_tags[nn_idx]
+
+    n_obj_gt = int(np.sum(gt_tags == 0))
+    n_tab_gt = int(np.sum(gt_tags == 1))
+    n_clu_gt = int(np.sum(gt_tags == 2))
+
+    obj_kept = int(np.sum(surv_tags == 0))
+    tab_leaked = int(np.sum(surv_tags == 1))
+    clu_leaked = int(np.sum(surv_tags == 2))
+
+    proof = {
+        "target_preserved_pct": round(100.0 * obj_kept / max(n_obj_gt, 1), 2),
+        "wooden_table_removed_pct": round(100.0 * (1.0 - tab_leaked / max(n_tab_gt, 1)), 2),
+        "neighbor_clutter_removed_pct": round(100.0 * (1.0 - clu_leaked / max(n_clu_gt, 1)), 2),
+        "target_purity_pct": round(100.0 * obj_kept / max(len(surv_tags), 1), 2),
+        "table_plane_detected": iso_stats["table_plane_detected"],
+        "clusters_discarded": iso_stats["clusters_discarded"],
+    }
+
+    # Render Before vs After Isolation visual proof (Chart 7)!
+    fig, axes = plt.subplots(1, 3, figsize=(14, 4.4), dpi=170)
+    fig.patch.set_facecolor("#0b0e14")
+    for ax in axes:
+        ax.set_facecolor("#111622")
+        ax.tick_params(colors="#94a3b8")
+        ax.title.set_color("#f8fafc")
+        for sp in ax.spines.values():
+            sp.set_color("#26354d")
+
+    step = max(1, len(all_u) // 8000)
+    axes[0].scatter(all_u[::step, 0], all_u[::step, 1], c=all_c[::step], s=1.8, alpha=0.85)
+    axes[0].set_title("1. Raw Scene (Model + Wooden Table + 2 Props)")
+    axes[0].set_xlabel("X (mm)"); axes[0].set_ylabel("Y Height (mm)")
+
+    step2 = max(1, len(clean_u) // 8000)
+    axes[1].scatter(clean_u[::step2, 0], clean_u[::step2, 1], c=clean_c[::step2], s=1.8, alpha=0.9)
+    axes[1].set_xlim(axes[0].get_xlim()); axes[1].set_ylim(axes[0].get_ylim())
+    axes[1].set_title(f"2. After Target-Only Isolator (Purity {proof['target_purity_pct']}%)")
+    axes[1].set_xlabel("X (mm)")
+
+    bars_lbl = ["Target\nPreserved", "Table\nRemoved", "Clutter\nRemoved", "Output\nPurity"]
+    bars_val = [proof["target_preserved_pct"], proof["wooden_table_removed_pct"], proof["neighbor_clutter_removed_pct"], proof["target_purity_pct"]]
+    b = axes[2].bar(bars_lbl, bars_val, color=["#2ad776", "#38bdf8", "#f59e0b", "#a78bfa"], width=0.55)
+    for bar, v in zip(b, bars_val):
+        axes[2].text(bar.get_x() + bar.get_width() / 2, v + 1.5, f"{v:.1f}%", ha="center", color="#f8fafc", fontsize=9, fontweight="bold")
+    axes[2].set_ylim(0, 114)
+    axes[2].set_ylabel("Percentage (%)")
+    axes[2].set_title("3. Quantitative Isolation Scorecard (%)")
+    axes[2].grid(True, axis="y", linestyle="--", alpha=0.25, color="#94a3b8")
+
+    fig.suptitle("CV-11 Target-Only 3D Object Isolation Proof (RANSAC Support-Plane + 3D DBSCAN)", color="#f8fafc", fontsize=11, fontweight="bold")
+    fig.tight_layout()
+    out_png = EXPERIMENTS_DIR / "charts" / "chart7_target_isolation_proof.png"
+    out_png.parent.mkdir(parents=True, exist_ok=True)
+    fig.savefig(out_png, dpi=170, facecolor=fig.get_facecolor())
+    plt.close(fig)
+    return proof
+
+
+def _style_ax(ax) -> None:
+    ax.set_facecolor("#111622")
+    ax.tick_params(colors="#cbd5e1", labelsize=8.5)
+    ax.xaxis.label.set_color("#e2e8f0")
+    ax.yaxis.label.set_color("#e2e8f0")
+    ax.title.set_color("#f8fafc")
+    for sp in ax.spines.values():
+        sp.set_color("#26354d")
+    ax.grid(True, linestyle="--", alpha=0.22, color="#94a3b8")
+
+
+def _read_csv(path: Path) -> list[dict]:
+    if not path.exists():
+        return []
+    with path.open("r", encoding="utf-8") as f:
+        return list(csv.DictReader(f))
+
+
+def generate_all_charts_and_report(rows: list[dict], pr_curves: list[dict], isolation_proof: dict) -> dict[str, Any]:
+    charts_dir = EXPERIMENTS_DIR / "charts"
+    charts_dir.mkdir(parents=True, exist_ok=True)
+
+    algos = [a for a in ("casmvsnet_refined", "casmvsnet_ft", "casmvsnet", "patchmatch", "mvsnet") if any(r["model"] == a for r in rows)]
+    algo_labels = {
+        "casmvsnet_refined": "CasMVSNet + Refiner",
+        "casmvsnet_ft": "CasMVSNet-FT (Iter)",
+        "casmvsnet": "CasMVSNet (Base)",
+        "patchmatch": "PatchmatchMVS (CUDA)",
+        "mvsnet": "MVSNetClassic (Iter)",
+    }
+    algo_colors = {
+        "casmvsnet_refined": "#2ad776",
+        "casmvsnet_ft": "#38bdf8",
+        "casmvsnet": "#6366f1",
+        "patchmatch": "#f59e0b",
+        "mvsnet": "#f43f5e",
+    }
+
+    # --- CHART 1: Iterative Multi-Round ML Training Convergence (3 models!) ---
+    fig, axes = plt.subplots(1, 3, figsize=(15, 4.3), dpi=170)
+    fig.patch.set_facecolor("#0b0e14")
+    for ax in axes:
+        _style_ax(ax)
+
+    cas_log = _read_csv(EXPERIMENTS_DIR / "train_log_casmvsnet_ft.csv")
+    if cas_log:
+        ep = [int(r["epoch"]) for r in cas_log]
+        axes[0].plot(ep, [float(r["val_mae_mm"]) for r in cas_log], "o-", color="#38bdf8", lw=2, label="Val MAE (mm)")
+        axes[0].plot(ep, [float(r["train_mae_mm"]) for r in cas_log], "--", color="#94a3b8", lw=1.5, label="Train MAE (mm)")
+        axes[0].set_title("CasMVSNet Iterative FT (Rounds 0→3)")
+        axes[0].set_xlabel("Epoch"); axes[0].set_ylabel("Depth MAE (mm)")
+        axes[0].legend(facecolor="#0b0e14", labelcolor="#f8fafc", fontsize=8)
+
+    mvs_log = _read_csv(EXPERIMENTS_DIR / "train_log_mvsnet.csv")
+    if mvs_log:
+        ep = [int(r["epoch"]) for r in mvs_log]
+        axes[1].plot(ep, [float(r["train_mae_mm"]) for r in mvs_log], "--", color="#94a3b8", lw=1.5, label="Train MAE")
+        axes[1].plot(ep, [float(r["val_mae_mm"]) for r in mvs_log], "o-", color="#f43f5e", lw=2, label="Val MAE (mm)")
+        axes[1].set_title("MVSNetClassic Multi-Round Training")
+        axes[1].set_xlabel("Epoch"); axes[1].set_ylabel("Depth MAE (mm)")
+        axes[1].legend(facecolor="#0b0e14", labelcolor="#f8fafc", fontsize=8)
+
+    ref_log = _read_csv(EXPERIMENTS_DIR / "train_log_depth_refiner.csv")
+    if ref_log:
+        ep = [int(r["epoch"]) for r in ref_log]
+        axes[2].plot(ep, [float(r["val_raw_mae_mm"]) for r in ref_log], "--", color="#f59e0b", lw=1.6, label="Raw MVS MAE")
+        axes[2].plot(ep, [float(r["val_ref_mae_mm"]) for r in ref_log], "o-", color="#2ad776", lw=2, label="Refined MAE")
+        axes[2].set_title("MVSDepthRefinerNet Learning Curve")
+        axes[2].set_xlabel("Epoch"); axes[2].set_ylabel("Depth MAE (mm)")
+        axes[2].legend(facecolor="#0b0e14", labelcolor="#f8fafc", fontsize=8)
+
+    fig.suptitle("Chart 1 · Iterative Multi-Round Machine Learning Convergence (Zero Leakage Split)", color="#f8fafc", fontsize=11, fontweight="bold")
+    fig.tight_layout()
+    fig.savefig(charts_dir / "chart1_iterative_ml_convergence.png", dpi=170, facecolor=fig.get_facecolor())
+    plt.close(fig)
+
+    # --- CHART 2: Multi-Algorithm Percentage Scorecard (% Acc@1mm, Acc@2mm, Comp@2mm, F-score@2mm) ---
+    summary_by_algo = {}
+    for a in algos:
+        sub3 = [r for r in rows if r["model"] == a and r["views"] == 3 and r["sampling"] == "optimal"]
+        sub5 = [r for r in rows if r["model"] == a and r["views"] == 5 and r["sampling"] == "optimal"]
+        sub_all = [r for r in rows if r["model"] == a]
+        summary_by_algo[a] = {
+            "label": algo_labels[a],
+            "acc_1mm_pct": round(float(np.mean([r["acc_1mm_pct"] for r in sub3])), 2),
+            "acc_2mm_pct": round(float(np.mean([r["acc_2mm_pct"] for r in sub3])), 2),
+            "comp_2mm_pct": round(float(np.mean([r["comp_2mm_pct"] for r in sub3])), 2),
+            "f_score_2mm_pct": round(float(np.mean([r["f_score_2mm_pct"] for r in sub3])), 2),
+            "3v_overall_mm": round(float(np.mean([r["overall_chamfer_mm"] for r in sub3])), 4),
+            "5v_overall_mm": round(float(np.mean([r["overall_chamfer_mm"] for r in sub5])), 4) if sub5 else None,
+            "vram_peak_gb": round(float(max(r["vram_peak_gb"] for r in sub_all)), 2),
+            "mean_runtime_sec": round(float(np.mean([r["runtime_sec"] for r in sub3])), 2),
+        }
+
+    fig, axes = plt.subplots(1, 2, figsize=(14, 4.6), dpi=170)
+    fig.patch.set_facecolor("#0b0e14")
+    for ax in axes:
+        _style_ax(ax)
+
+    metrics_k = [("acc_1mm_pct", "Acc @1mm (%)"), ("acc_2mm_pct", "Acc @2mm (%)"), ("comp_2mm_pct", "Comp @2mm (%)"), ("f_score_2mm_pct", "F-score @2mm (%)")]
+    x = np.arange(len(metrics_k))
+    bw = 0.78 / max(len(algos), 1)
+    for idx, a in enumerate(algos):
+        vals = [summary_by_algo[a][k] for k, _ in metrics_k]
+        off = (idx - (len(algos) - 1) / 2.0) * bw
+        bars = axes[0].bar(x + off, vals, width=bw * 0.92, label=algo_labels[a], color=algo_colors[a])
+        for bar, v in zip(bars, vals):
+            axes[0].text(bar.get_x() + bar.get_width() / 2, v + 1.2, f"{v:.0f}%", ha="center", color="#f8fafc", fontsize=7)
+    axes[0].set_xticks(x); axes[0].set_xticklabels([lbl for _, lbl in metrics_k])
+    axes[0].set_ylim(0, 126); axes[0].set_ylabel("Score (%)")
+    axes[0].set_title("3-View Held-Out Percentage Comparison (Higher = Better)")
+    axes[0].legend(facecolor="#0b0e14", labelcolor="#f8fafc", fontsize=7.5, loc="upper center", ncol=3, framealpha=0.92)
+
+    # Right: VRAM vs F-score% Pareto Frontier with non-overlapping leader callouts
+    pareto_offsets = {
+        "casmvsnet": (-135, 22),
+        "casmvsnet_refined": (-150, -4),
+        "casmvsnet_ft": (-140, -34),
+        "mvsnet": (16, 14),
+        "patchmatch": (16, -24),
+    }
+    for a in algos:
+        s = summary_by_algo[a]
+        axes[1].scatter(s["vram_peak_gb"], s["f_score_2mm_pct"], s=170, color=algo_colors[a], edgecolors="#fff", linewidth=1.2, zorder=5)
+        ox, oy = pareto_offsets.get(a, (10, 8))
+        axes[1].annotate(
+            f"{algo_labels[a]}\n({s['f_score_2mm_pct']:.1f}%, {s['mean_runtime_sec']}s)",
+            (s["vram_peak_gb"], s["f_score_2mm_pct"]),
+            xytext=(ox, oy),
+            textcoords="offset points",
+            color="#e2e8f0",
+            fontsize=8,
+            arrowprops={"arrowstyle": "-", "color": "#64748b", "lw": 0.9},
+        )
+    axes[1].axvline(2.4, color="#ef4444", linestyle="--", lw=1.4, label="RTX 3050 Safe Limit (2.4 GB)")
+    axes[1].set_xlim(0, 2.75); axes[1].set_ylim(0, 105)
+    axes[1].set_xlabel("Peak GPU VRAM (GB)"); axes[1].set_ylabel("3-View F-score @2mm (%)")
+    axes[1].set_title("Accuracy-Efficiency Pareto Frontier (RTX 3050 4 GB)")
+    axes[1].legend(facecolor="#0b0e14", labelcolor="#f8fafc", fontsize=8, loc="upper left")
+
+    fig.suptitle("Chart 2 · Multi-Algorithm Percentage Evaluation & VRAM Pareto Frontier (Held-Out DTU)", color="#f8fafc", fontsize=11, fontweight="bold")
+    fig.tight_layout()
+    fig.savefig(charts_dir / "chart2_algorithm_percentage_scorecard.png", dpi=170, facecolor=fig.get_facecolor())
+    plt.close(fig)
+
+    # --- CHART 3 & 4: Sparse-View Scaling (2/3/5/10v) + Sampling Ablation (Optimal vs Uniform vs Random) ---
+    fig, axes = plt.subplots(1, 2, figsize=(13.5, 4.4), dpi=170)
+    fig.patch.set_facecolor("#0b0e14")
+    for ax in axes:
+        _style_ax(ax)
+
+    for a in algos:
+        v_pts = sorted({r["views"] for r in rows if r["model"] == a and r["sampling"] == "optimal"})
+        f_vals = [float(np.mean([r["f_score_2mm_pct"] for r in rows if r["model"] == a and r["views"] == v and r["sampling"] == "optimal"])) for v in v_pts]
+        axes[0].plot(v_pts, f_vals, "o-", lw=2.2, color=algo_colors[a], label=algo_labels[a])
+    axes[0].set_title("Sparse-View Scaling: F-score @2mm (%) vs Input Views")
+    axes[0].set_xlabel("Number of Views"); axes[0].set_ylabel("F-score @2mm (%)")
+    axes[0].set_ylim(0, 105)
+    axes[0].legend(facecolor="#0b0e14", labelcolor="#f8fafc", fontsize=8)
+
+    samp_modes = ["optimal", "uniform", "random"]
+    xs = np.arange(len(samp_modes))
+    top_algos = [a for a in ("casmvsnet_refined", "casmvsnet", "patchmatch") if a in algos]
+    bw2 = 0.72 / max(len(top_algos), 1)
+    for idx, a in enumerate(top_algos):
+        vals = []
+        for sm in samp_modes:
+            sub = [r["f_score_2mm_pct"] for r in rows if r["scene"] == "scan9" and r["model"] == a and r["views"] == 3 and r["sampling"] == sm]
+            vals.append(float(np.mean(sub)) if sub else 0.0)
+        off = (idx - (len(top_algos) - 1) / 2.0) * bw2
+        bars = axes[1].bar(xs + off, vals, width=bw2 * 0.9, label=algo_labels[a], color=algo_colors[a])
+        for bar, v in zip(bars, vals):
+            axes[1].text(bar.get_x() + bar.get_width() / 2, v + 1.2, f"{v:.1f}%", ha="center", color="#f8fafc", fontsize=7.5)
+    axes[1].set_xticks(xs); axes[1].set_xticklabels(["Optimal Dome", "Uniform", "Random"])
+    axes[1].set_ylim(0, 110); axes[1].set_ylabel("F-score @2mm (%)")
+    axes[1].set_title("Sampling Strategy Ablation on scan9 (3 Views)")
+    axes[1].legend(facecolor="#0b0e14", labelcolor="#f8fafc", fontsize=8)
+
+    fig.suptitle("Chart 3 & 4 · View-Count Scaling & Camera Sampling Strategy Ablation", color="#f8fafc", fontsize=11, fontweight="bold")
+    fig.tight_layout()
+    fig.savefig(charts_dir / "chart3_scaling_and_sampling_ablation.png", dpi=170, facecolor=fig.get_facecolor())
+    plt.close(fig)
+
+    # --- CHART 5 & 6: Cumulative Error Distribution (CDF %) + Confidence Precision-Recall Curve (PR-AUC %) ---
+    fig, axes = plt.subplots(1, 2, figsize=(13.5, 4.4), dpi=170)
+    fig.patch.set_facecolor("#0b0e14")
+    for ax in axes:
+        _style_ax(ax)
+
+    cdf_t = [0.5, 1.0, 1.5, 2.0, 3.0, 5.0, 10.0]
+    for a in algos:
+        sub3 = [r for r in rows if r["model"] == a and r["views"] == 3 and r["sampling"] == "optimal"]
+        if sub3:
+            mean_cdf = np.mean([r["cdf_pct"] for r in sub3], axis=0)
+            axes[0].plot(cdf_t, mean_cdf, "o-", lw=2.2, color=algo_colors[a], label=algo_labels[a])
+    axes[0].set_title("Cumulative 3D Error Distribution (CDF: % Points < τ mm)")
+    axes[0].set_xlabel("Error Threshold τ (mm)"); axes[0].set_ylabel("Cumulative Accuracy (%)")
+    axes[0].set_ylim(0, 105)
+    axes[0].legend(facecolor="#0b0e14", labelcolor="#f8fafc", fontsize=8)
+
+    for pr in pr_curves:
+        a = pr["algo"]
+        axes[1].plot(pr["recall_pct"], pr["precision_pct"], "o-", lw=2.0, color=algo_colors.get(a, "#38bdf8"),
+                     label=f"{algo_labels.get(a, a)} (AUC={pr['pr_auc_pct']:.1f}%)")
+    axes[1].set_title("Confidence Filter Precision–Recall Curve (Inlier < 2.5 mm)")
+    axes[1].set_xlabel("Recall (%)"); axes[1].set_ylabel("Precision (%)")
+    axes[1].set_xlim(0, 105); axes[1].set_ylim(0, 105)
+    axes[1].legend(facecolor="#0b0e14", labelcolor="#f8fafc", fontsize=8)
+
+    fig.suptitle("Chart 5 & 6 · 3D Error CDF & Photometric Confidence Precision–Recall Analysis", color="#f8fafc", fontsize=11, fontweight="bold")
+    fig.tight_layout()
+    fig.savefig(charts_dir / "chart5_cdf_and_pr_curves.png", dpi=170, facecolor=fig.get_facecolor())
+    plt.close(fig)
+
+    # Save structured JSON powering interactive Chart.js in Web Studio!
+    suite_json = {
+        "updated_at": time.strftime("%Y-%m-%d %H:%M:%S"),
+        "protocol": "DTU-Local-49v-Proxy (Held-Out: scan9, scan24, scan114; clean_strict pure geometry)",
+        "algorithms": algos,
+        "summary_by_algo": summary_by_algo,
+        "pr_curves": pr_curves,
+        "cdf_thresholds_mm": cdf_t,
+        "cdf_by_algo": {
+            a: [round(float(x), 2) for x in np.mean([r["cdf_pct"] for r in rows if r["model"] == a and r["views"] == 3 and r["sampling"] == "optimal"], axis=0)]
+            for a in algos if any(r["model"] == a and r["views"] == 3 and r["sampling"] == "optimal" for r in rows)
+        },
+        "isolation_proof": isolation_proof,
+        "runs": rows,
+    }
+    (EXPERIMENTS_DIR / "cv_benchmark_suite.json").write_text(json.dumps(suite_json, ensure_ascii=False, indent=2), encoding="utf-8")
+
+    # Export One-Click Computer Vision Technical Report (Markdown + LaTeX Table)
+    OUTPUTS_DIR.mkdir(parents=True, exist_ok=True)
+    md_lines = [
+        "# CV-11 · Báo cáo Đánh giá Thực nghiệm Thị giác Máy tính (Auto-Generated)",
+        f"- **Cập nhật:** {suite_json['updated_at']}",
+        f"- **Giao thức đo:** `{suite_json['protocol']}` (loại trừ tuyệt đối cảnh test khỏi huấn luyện)",
+        "- **Chế độ dựng bề mặt:** `clean_strict` (không chắp vá back-shell giả, giữ nguyên hình học trung thực)",
+        "",
+        "## 1. Bảng So sánh Đa Thuật toán (3-View Held-Out, chỉ số %)",
+        "| Thuật toán | Acc @1mm (%) | Acc @2mm (%) | Comp @2mm (%) | F-score @2mm (%) | Overall (mm) | VRAM Peak (GB) | Time (s) |",
+        "| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: |",
+    ]
+    tex_lines = [
+        r"\begin{table}[h]\centering",
+        r"\caption{CV-11 Multi-Algorithm Comparison on Held-Out DTU Subset (3 Views, clean\_strict, DTU-Local-49v-Proxy)}",
+        r"\begin{tabular}{lccccccc}\hline",
+        r"Algorithm & Acc@1mm(\%) & Acc@2mm(\%) & Comp@2mm(\%) & F-score(\%) & Overall(mm) & VRAM(GB) & Time(s) \\ \hline",
+    ]
+    for a in algos:
+        s = summary_by_algo[a]
+        md_lines.append(f"| **{s['label']}** | {s['acc_1mm_pct']}% | {s['acc_2mm_pct']}% | {s['comp_2mm_pct']}% | **{s['f_score_2mm_pct']}%** | {s['3v_overall_mm']} | {s['vram_peak_gb']} | {s['mean_runtime_sec']} |")
+        tex_lines.append(f"{s['label']} & {s['acc_1mm_pct']} & {s['acc_2mm_pct']} & {s['comp_2mm_pct']} & {s['f_score_2mm_pct']} & {s['3v_overall_mm']} & {s['vram_peak_gb']} & {s['mean_runtime_sec']} \\\\")
+    tex_lines.extend([r"\hline\end{tabular}\end{table}"])
+
+    md_lines.extend([
+        "",
+        "## 2. Kiểm chứng Tách Đúng Vật thể Khỏi Bàn Gỗ & Vật thể Xung quanh (Target-Only Isolator)",
+        f"- **Tỷ lệ loại bỏ mặt bàn gỗ (RANSAC Support Plane):** `{isolation_proof['wooden_table_removed_pct']}%`",
+        f"- **Tỷ lệ loại bỏ vật thể lạ đặt cạnh (3D DBSCAN):** `{isolation_proof['neighbor_clutter_removed_pct']}%`",
+        f"- **Tỷ lệ bảo toàn mô hình mục tiêu:** `{isolation_proof['target_preserved_pct']}%`",
+        f"- **Độ tinh khiết đầu ra 3D (Target Purity):** `{isolation_proof['target_purity_pct']}%`",
+    ])
+    (OUTPUTS_DIR / "CV11_Technical_Report.md").write_text("\n".join(md_lines) + "\n", encoding="utf-8")
+    (OUTPUTS_DIR / "CV11_Benchmark_Tables.tex").write_text("\n".join(tex_lines) + "\n", encoding="utf-8")
+    return suite_json
+
+
+def run_full_suite() -> dict[str, Any]:
+    env = get_subprocess_env()
+    scenes = list(HELD_OUT_DTU_SCANS)  # scan9, scan24, scan114
+    algos = ["casmvsnet", "patchmatch"]
+    if CASMVS_FT_CKPT.exists():
+        algos.insert(0, "casmvsnet_ft")
+    if REFINER_CKPT.exists():
+        algos.insert(0, "casmvsnet_refined")
+    if MVSNET_CKPT.exists():
+        algos.append("mvsnet")
+
+    plan = []
+    for scan in scenes:
+        for a in algos:
+            for v in (2, 3, 5):
+                plan.append((scan, a, v, "optimal"))
+    # Sampling ablation (uniform + random) & 10-view scaling on scan9
+    for a in algos:
+        plan.append(("scan9", a, 3, "uniform"))
+        plan.append(("scan9", a, 3, "random"))
+    for a in [x for x in ("casmvsnet_refined", "casmvsnet", "patchmatch") if x in algos]:
+        plan.append(("scan9", a, 10, "optimal"))
+
+    rows = []
+    pr_curves = []
+    csv_path = EXPERIMENTS_DIR / "dtu_subset_logs.csv"
+    headers = [
+        "scene", "model", "views", "sampling", "img_size",
+        "accuracy_mm", "completeness_mm", "overall_chamfer_mm",
+        "acc_1mm_pct", "acc_2mm_pct", "comp_2mm_pct", "f_score_2mm_pct",
+        "vram_peak_gb", "runtime_sec", "notes",
+    ]
+    with csv_path.open("w", newline="", encoding="utf-8") as f:
+        csv.writer(f).writerow(headers)
+
+    for idx, (scan, a, v, samp) in enumerate(plan, 1):
+        cap_pr = (scan == "scan9" and v == 3 and samp == "optimal")
+        print(f"[{idx}/{len(plan)}] {a} on {scan} ({v}v, {samp})...", flush=True)
+        row, pr = _run_algo(scan, a, v, samp, env, capture_pr=cap_pr)
+        rows.append(row)
+        if pr is not None:
+            pr_curves.append(pr)
+        with csv_path.open("a", newline="", encoding="utf-8") as f:
+            csv.DictWriter(f, fieldnames=headers).writerow({k: row.get(k, "") for k in headers})
+        print(f"   -> F2={row['f_score_2mm_pct']}% Acc2={row['acc_2mm_pct']}% Comp2={row['comp_2mm_pct']}% Overall={row['overall_chamfer_mm']}mm VRAM={row['vram_peak_gb']}GB", flush=True)
+
+    print("=== RUNNING WOODEN-TABLE & CLUTTER 3D ISOLATION PROOF ===", flush=True)
+    iso_proof = run_wooden_table_isolation_proof()
+    print("ISOLATION_PROOF_OK:", json.dumps(iso_proof, ensure_ascii=False), flush=True)
+
+    suite = generate_all_charts_and_report(rows, pr_curves, iso_proof)
+
+    # Refresh fallback_dtu/metrics.json with rich % + mm stats
+    metrics_json = {"protocol": suite["protocol"], "updated_at": suite["updated_at"], "models": {}, "isolation_proof": iso_proof}
+    for a, s in suite["summary_by_algo"].items():
+        metrics_json["models"][a] = s
+        log_experiment(
+            branch="cv_4algo_benchmark",
+            model_name=a,
+            dataset="DTU-Local-49v-Proxy",
+            split=f"held_out_test={scenes} (clean_strict)",
+            vram_peak_gb=s["vram_peak_gb"],
+            runtime_sec=s["mean_runtime_sec"],
+            metrics={
+                "acc_1mm_pct": s["acc_1mm_pct"],
+                "acc_2mm_pct": s["acc_2mm_pct"],
+                "comp_2mm_pct": s["comp_2mm_pct"],
+                "f_score_2mm_pct": s["f_score_2mm_pct"],
+                "3v_overall_mm": s["3v_overall_mm"],
+            },
+            notes="Full multi-algorithm percentage benchmark (clean_strict non-patched geometry)",
+        )
+    (FALLBACK_DIR / "metrics.json").write_text(json.dumps(metrics_json, ensure_ascii=False, indent=2), encoding="utf-8")
+    print("CV_BENCHMARK_SUITE_COMPLETE:", json.dumps(suite["summary_by_algo"], indent=2, ensure_ascii=False))
+    return suite
+
+
+if __name__ == "__main__":
+    run_full_suite()

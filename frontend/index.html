@@ -3,7 +3,11 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>CV-11 Studio · Multi-Modal 3D Reconstruction & AI Shape Completion</title>
+  <title>CV-11 Vision Lab · Multi-View 3D Reconstruction, Target Isolation & ML Analytics</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&family=Space+Grotesk:wght@600;700&display=swap" rel="stylesheet">
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.6/dist/chart.umd.min.js"></script>
   <script type="importmap">
   {
     "imports": {
@@ -14,32 +18,46 @@
   </script>
   <style>
     :root {
-      --bg: #070b14;
-      --panel: #0f172a;
-      --card: #162033;
-      --border: #26354d;
-      --text: #e2e8f0;
-      --muted: #94a3b8;
+      --bg: #0b0e14;
+      --panel: #111622;
+      --surface: #171f30;
+      --border: #233046;
+      --border-hi: #344869;
+      --text: #e6edf7;
+      --muted: #8b9bb4;
       --accent: #38bdf8;
+      --accent-dim: rgba(56, 189, 248, 0.14);
       --green: #2ad776;
       --amber: #f5a623;
       --red: #ef4444;
-      --purple: #a78bfa;
+      --font-display: 'Space Grotesk', system-ui, sans-serif;
+      --font-body: 'IBM Plex Sans', system-ui, sans-serif;
+      --font-mono: 'JetBrains Mono', ui-monospace, monospace;
     }
     * { box-sizing: border-box; }
+    html { scroll-behavior: smooth; }
     body {
       margin: 0;
-      font-family: 'Inter', 'Segoe UI', system-ui, -apple-system, sans-serif;
+      font-family: var(--font-body);
       background: var(--bg);
       color: var(--text);
-      min-height: 100vh;
+      min-height: 100dvh;
       display: flex;
       flex-direction: column;
+      line-height: 1.5;
+      background-image: radial-gradient(rgba(56, 189, 248, 0.04) 1px, transparent 1px);
+      background-size: 24px 24px;
     }
+    .mono, code, td, .stat-val { font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
+    button:focus-visible, select:focus-visible, input:focus-visible, a:focus-visible {
+      outline: 2px solid var(--accent);
+      outline-offset: 2px;
+    }
+
     header {
-      background: rgba(15, 23, 42, 0.96);
+      background: rgba(11, 14, 20, 0.94);
       border-bottom: 1px solid var(--border);
-      padding: 10px 18px;
+      padding: 10px 20px;
       display: flex;
       align-items: center;
       justify-content: space-between;
@@ -48,63 +66,89 @@
       position: sticky;
       top: 0;
       z-index: 40;
-      backdrop-filter: blur(8px);
+      backdrop-filter: blur(10px);
     }
-    .brand { display: flex; align-items: center; gap: 10px; }
-    .brand-badge {
-      background: linear-gradient(135deg, #0284c7, #10b981);
-      color: #fff;
-      font-weight: 800;
-      font-size: 13px;
-      padding: 5px 9px;
-      border-radius: 7px;
-      letter-spacing: 0.4px;
+    .brand { display: flex; align-items: center; gap: 11px; }
+    .brand-tag {
+      font-family: var(--font-mono);
+      font-weight: 700;
+      font-size: 12px;
+      color: var(--bg);
+      background: var(--accent);
+      padding: 5px 8px;
+      border-radius: 4px;
+      letter-spacing: 0.06em;
     }
-    .brand h1 { margin: 0; font-size: 15px; font-weight: 700; color: #f8fafc; }
-    .brand small { display: block; color: var(--muted); font-size: 11px; }
+    .brand h1 {
+      margin: 0;
+      font-family: var(--font-display);
+      font-size: 16px;
+      font-weight: 700;
+      letter-spacing: -0.02em;
+      color: #f8fafc;
+    }
+    .brand small { display: block; color: var(--muted); font-size: 11px; font-family: var(--font-mono); }
 
-    nav.tabs { display: flex; gap: 6px; flex-wrap: wrap; }
+    nav.tabs { display: flex; gap: 4px; flex-wrap: wrap; }
     nav.tabs button {
       background: transparent;
       border: 1px solid transparent;
       color: var(--muted);
       padding: 7px 12px;
-      border-radius: 8px;
+      border-radius: 5px;
       font-size: 12.5px;
       font-weight: 600;
+      font-family: var(--font-body);
       cursor: pointer;
-      transition: all 0.15s;
+      transition: background 0.16s, color 0.16s, border-color 0.16s;
     }
-    nav.tabs button:hover { background: var(--card); color: #fff; }
+    nav.tabs button:hover { background: var(--surface); color: #fff; }
     nav.tabs button.active {
-      background: #1d4ed8;
-      border-color: #3b82f6;
-      color: #fff;
+      background: var(--accent-dim);
+      border-color: var(--accent);
+      color: var(--accent);
     }
 
     .gpu-pill {
       display: flex;
       align-items: center;
       gap: 8px;
-      background: var(--card);
+      background: var(--panel);
       border: 1px solid var(--border);
       padding: 5px 10px;
-      border-radius: 999px;
+      border-radius: 4px;
       font-size: 11.5px;
+      font-family: var(--font-mono);
       color: #cbd5e1;
     }
-    .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--green); display: inline-block; }
+    .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--green); }
     .dot.busy { background: var(--amber); animation: pulse 1s infinite; }
     @keyframes pulse { 0%,100% { opacity: 1; } 50% { opacity: 0.35; } }
 
-    main { flex: 1; padding: 16px 18px 28px; max-width: 1560px; width: 100%; margin: 0 auto; }
+    #toast-banner {
+      position: fixed;
+      bottom: 18px;
+      right: 20px;
+      z-index: 60;
+      background: var(--surface);
+      border: 1px solid var(--accent);
+      color: #f8fafc;
+      padding: 10px 14px;
+      border-radius: 6px;
+      font-size: 12.5px;
+      max-width: 420px;
+      display: none;
+      box-shadow: 0 10px 30px rgba(0, 0, 0, 0.45);
+    }
+
+    main { flex: 1; padding: 18px 20px 32px; max-width: 1580px; width: 100%; margin: 0 auto; }
     section.tab-panel { display: none; }
     section.tab-panel.active { display: block; }
 
     .grid-2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
     .grid-3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; }
     .grid-4 { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
-    .split-left { display: grid; grid-template-columns: 400px minmax(0, 1fr); gap: 16px; align-items: start; }
+    .split-left { display: grid; grid-template-columns: 410px minmax(0, 1fr); gap: 16px; align-items: start; }
     @media (max-width: 1080px) {
       .split-left, .grid-2, .grid-3, .grid-4 { grid-template-columns: 1fr; }
     }
@@ -112,301 +156,249 @@
     .card {
       background: var(--panel);
       border: 1px solid var(--border);
-      border-radius: 12px;
+      border-radius: 8px;
       padding: 14px 16px;
       margin-bottom: 14px;
     }
     .card h2 {
       margin: 0 0 10px;
-      font-size: 14px;
+      font-family: var(--font-display);
+      font-size: 14.5px;
       font-weight: 700;
+      letter-spacing: -0.015em;
       color: #f8fafc;
       display: flex;
       align-items: center;
       justify-content: space-between;
       gap: 8px;
+      flex-wrap: wrap;
     }
-    .card h3 { margin: 12px 0 8px; font-size: 13px; color: #cbd5e1; }
-    .subtext { font-size: 12px; color: var(--muted); line-height: 1.45; }
+    .card h3 {
+      margin: 12px 0 8px;
+      font-size: 12.5px;
+      font-weight: 600;
+      color: #cbd5e1;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+      font-family: var(--font-mono);
+    }
+    .subtext { font-size: 12px; color: var(--muted); }
 
     .stat-box {
-      background: var(--card);
+      background: var(--panel);
       border: 1px solid var(--border);
-      border-radius: 10px;
-      padding: 12px;
+      border-radius: 6px;
+      padding: 12px 14px;
     }
-    .stat-label { font-size: 11px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.5px; }
-    .stat-val { font-size: 20px; font-weight: 800; color: #f8fafc; margin-top: 4px; }
-    .bar-track { height: 7px; background: #0b1220; border-radius: 99px; overflow: hidden; margin-top: 8px; }
-    .bar-fill { height: 100%; background: linear-gradient(90deg, #38bdf8, #10b981); transition: width 0.3s; }
+    .stat-label { font-size: 10.5px; font-family: var(--font-mono); color: var(--muted); text-transform: uppercase; letter-spacing: 0.06em; }
+    .stat-val { font-size: 20px; font-weight: 700; color: #f8fafc; margin-top: 4px; }
+    .bar-track { height: 6px; background: var(--bg); border-radius: 2px; overflow: hidden; margin-top: 8px; }
+    .bar-fill { height: 100%; background: var(--accent); transition: width 0.25s; }
 
-    label.field { display: block; font-size: 12px; color: #cbd5e1; margin: 8px 0 4px; font-weight: 600; }
-    select, input[type="text"], input[type="number"], input[type="file"] {
+    label.field { display: block; font-size: 11.5px; color: #cbd5e1; margin: 9px 0 4px; font-weight: 600; }
+    select, input[type="text"], input[type="number"], input[type="file"], textarea {
       width: 100%;
-      background: var(--card);
+      background: var(--surface);
       border: 1px solid var(--border);
       color: var(--text);
       padding: 7px 10px;
-      border-radius: 8px;
+      border-radius: 5px;
       font-size: 12.5px;
+      font-family: var(--font-body);
     }
-    input[type="range"] { width: 100%; accent-color: #38bdf8; }
+    input[type="range"] { width: 100%; accent-color: var(--accent); }
+    .check-row { display: flex; align-items: center; gap: 8px; margin-top: 9px; font-size: 12.5px; color: #e2e8f0; cursor: pointer; }
 
-    .btn-row { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+    .btn-row { display: flex; flex-wrap: wrap; gap: 7px; margin-top: 10px; align-items: center; }
     .btn {
-      background: #2563eb;
-      color: #fff;
-      border: none;
-      border-radius: 8px;
-      padding: 8px 13px;
-      font-size: 12.5px;
-      font-weight: 600;
+      background: var(--accent);
+      color: #05111d;
+      border: 1px solid var(--accent);
+      border-radius: 5px;
+      padding: 7px 12px;
+      font-size: 12px;
+      font-weight: 700;
+      font-family: var(--font-body);
       cursor: pointer;
-      transition: background 0.15s, opacity 0.15s;
+      transition: transform 0.12s, background 0.15s, border-color 0.15s, opacity 0.15s;
       text-decoration: none;
       display: inline-flex;
       align-items: center;
       gap: 6px;
     }
-    .btn:hover { background: #1d4ed8; }
-    .btn:disabled { opacity: 0.45; cursor: not-allowed; }
-    .btn.green { background: #059669; }
-    .btn.green:hover { background: #047857; }
-    .btn.amber { background: #d97706; }
-    .btn.amber:hover { background: #b45309; }
-    .btn.ghost { background: var(--card); border: 1px solid var(--border); color: var(--text); }
+    .btn:hover { filter: brightness(1.08); }
+    .btn:active { transform: scale(0.98); }
+    .btn:disabled { opacity: 0.4; cursor: not-allowed; }
+    .btn.green { background: var(--green); border-color: var(--green); color: #05180d; }
+    .btn.amber { background: var(--amber); border-color: var(--amber); color: #1c1002; }
+    .btn.ghost { background: var(--surface); border-color: var(--border); color: var(--text); font-weight: 600; }
     .btn.ghost:hover { border-color: var(--accent); color: #fff; }
-    .btn.active-toggle { background: #0284c7; border-color: #38bdf8; color: #fff; }
+    .btn.active-toggle { background: var(--accent-dim); border-color: var(--accent); color: var(--accent); }
 
     .badge {
       display: inline-flex;
       align-items: center;
-      gap: 5px;
-      font-size: 11px;
-      font-weight: 700;
-      padding: 3px 8px;
-      border-radius: 999px;
-      background: var(--card);
+      gap: 4px;
+      font-size: 10.5px;
+      font-family: var(--font-mono);
+      font-weight: 600;
+      padding: 2px 7px;
+      border-radius: 3px;
+      background: var(--surface);
       border: 1px solid var(--border);
       color: #cbd5e1;
     }
-    .badge.ok { border-color: #166534; background: rgba(22, 101, 52, 0.35); color: #86efac; }
-    .badge.warn { border-color: #92400e; background: rgba(146, 64, 14, 0.35); color: #fcd34d; }
-    .badge.err { border-color: #991b1b; background: rgba(153, 27, 27, 0.35); color: #fca5a5; }
+    .badge.ok { border-color: rgba(42, 215, 118, 0.45); background: rgba(42, 215, 118, 0.12); color: #86efac; }
+    .badge.warn { border-color: rgba(245, 166, 35, 0.45); background: rgba(245, 166, 35, 0.12); color: #fcd34d; }
+    .badge.err { border-color: rgba(239, 68, 68, 0.45); background: rgba(239, 68, 68, 0.12); color: #fca5a5; }
 
     .status-banner {
-      background: var(--card);
-      border-left: 4px solid var(--accent);
-      border-radius: 8px;
-      padding: 10px 12px;
+      background: var(--surface);
+      border-left: 3px solid var(--accent);
+      border-radius: 4px;
+      padding: 9px 12px;
       font-size: 12.5px;
-      margin: 10px 0;
-      line-height: 1.45;
+      margin: 8px 0;
     }
-    .status-banner.warn { border-left-color: var(--amber); background: rgba(245, 166, 35, 0.09); }
+    .status-banner.warn { border-left-color: var(--amber); background: rgba(245, 166, 35, 0.08); }
     .status-banner.ok { border-left-color: var(--green); background: rgba(42, 215, 118, 0.08); }
-    .status-banner.err { border-left-color: var(--red); background: rgba(239, 68, 68, 0.10); }
+    .status-banner.err { border-left-color: var(--red); background: rgba(239, 68, 68, 0.09); }
 
-    .thumb-strip {
-      display: flex;
-      gap: 6px;
-      overflow-x: auto;
-      padding: 6px 2px;
-      max-height: 115px;
-    }
+    .thumb-strip { display: flex; gap: 6px; overflow-x: auto; padding: 6px 2px; max-height: 105px; }
     .thumb-item {
-      flex: 0 0 auto;
-      position: relative;
-      border: 2px solid transparent;
-      border-radius: 6px;
-      overflow: hidden;
-      cursor: pointer;
-      width: 90px;
-      height: 68px;
-      background: #000;
+      flex: 0 0 auto; position: relative; border: 2px solid transparent; border-radius: 4px;
+      overflow: hidden; cursor: pointer; width: 84px; height: 64px; background: #000;
     }
-    .thumb-item.selected { border-color: #38bdf8; box-shadow: 0 0 0 2px rgba(56, 189, 248, 0.35); }
+    .thumb-item.selected { border-color: var(--accent); }
     .thumb-item img { width: 100%; height: 100%; object-fit: cover; display: block; }
     .thumb-item span {
-      position: absolute; bottom: 2px; right: 3px;
-      background: rgba(0,0,0,0.75); color: #fff;
-      font-size: 9.5px; padding: 1px 4px; border-radius: 3px;
+      position: absolute; bottom: 2px; right: 3px; background: rgba(0,0,0,0.78);
+      color: #fff; font-size: 9px; font-family: var(--font-mono); padding: 1px 4px;
     }
 
     .vis-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; }
     @media (max-width: 900px) { .vis-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
-    .vis-card {
-      background: var(--card);
-      border: 1px solid var(--border);
-      border-radius: 8px;
-      overflow: hidden;
-    }
-    .vis-card img { width: 100%; aspect-ratio: 4/3; object-fit: cover; display: block; background: #020617; }
-    .vis-card .cap { padding: 6px 8px; font-size: 11px; color: #cbd5e1; font-weight: 600; }
+    .vis-card { background: var(--surface); border: 1px solid var(--border); border-radius: 6px; overflow: hidden; }
+    .vis-card img { width: 100%; aspect-ratio: 4/3; object-fit: cover; display: block; background: #06090f; }
+    .vis-card .cap { padding: 6px 8px; font-size: 11px; font-family: var(--font-mono); color: #cbd5e1; }
 
-    /* Interactive Video Click Canvas */
     .canvas-wrap {
-      position: relative;
-      border: 1px solid var(--border);
-      border-radius: 10px;
-      overflow: hidden;
-      background: #020617;
-      cursor: crosshair;
-      max-height: 440px;
-      display: flex;
-      align-items: center;
-      justify-content: center;
+      position: relative; border: 1px solid var(--border); border-radius: 6px; overflow: hidden;
+      background: #06090f; cursor: crosshair; max-height: 430px; display: flex; align-items: center; justify-content: center;
     }
-    .canvas-wrap img { width: 100%; max-height: 430px; object-fit: contain; display: block; }
+    .canvas-wrap img { width: 100%; max-height: 420px; object-fit: contain; display: block; }
     .click-marker {
-      position: absolute;
-      width: 18px; height: 18px;
-      border: 3px solid #2ad776;
-      border-radius: 50%;
-      transform: translate(-50%, -50%);
-      pointer-events: none;
-      box-shadow: 0 0 0 3px rgba(0,0,0,0.65);
-      display: none;
+      position: absolute; width: 18px; height: 18px; border: 3px solid var(--green); border-radius: 50%;
+      transform: translate(-50%, -50%); pointer-events: none; box-shadow: 0 0 0 3px rgba(0,0,0,0.7); display: none;
     }
 
-    /* 3-Zone Provenance Bar */
-    .prov-bar {
-      display: flex;
-      height: 14px;
-      border-radius: 99px;
-      overflow: hidden;
-      background: #0b1220;
-      margin: 8px 0;
-    }
+    .prov-bar { display: flex; height: 11px; border-radius: 3px; overflow: hidden; background: var(--bg); margin: 6px 0; }
     .prov-obs { background: var(--green); }
     .prov-inf { background: var(--amber); }
     .prov-unc { background: var(--red); }
-    .legend-row { display: flex; flex-wrap: wrap; gap: 12px; font-size: 11.5px; color: #cbd5e1; }
-    .legend-dot { width: 10px; height: 10px; border-radius: 3px; display: inline-block; margin-right: 4px; vertical-align: middle; }
+    .legend-row { display: flex; flex-wrap: wrap; gap: 12px; font-size: 11.5px; font-family: var(--font-mono); color: #cbd5e1; }
+    .legend-dot { width: 9px; height: 9px; border-radius: 2px; display: inline-block; margin-right: 4px; vertical-align: middle; }
 
-    /* Three.js WebGL 3D Viewer */
-    #viewer-canvas-container {
-      width: 100%;
-      height: 540px;
-      border-radius: 10px;
+    /* Single & Dual Synced Three.js 3D Viewport */
+    .viewer-grid { display: grid; grid-template-columns: 1fr; gap: 10px; }
+    .viewer-grid.split { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .vp-box {
+      height: 520px;
+      border-radius: 6px;
       border: 1px solid var(--border);
       overflow: hidden;
       position: relative;
-      background: #0b1120;
+      background: #0b0e14;
     }
-    #viewer-hud {
-      position: absolute;
-      top: 10px; left: 10px;
-      background: rgba(7, 11, 20, 0.78);
-      border: 1px solid rgba(148, 163, 184, 0.25);
-      padding: 6px 10px;
-      border-radius: 8px;
-      font-size: 11.5px;
-      color: #e2e8f0;
+    .vp-hud {
+      position: absolute; top: 8px; left: 8px; z-index: 5;
+      background: rgba(11, 14, 20, 0.85);
+      border: 1px solid var(--border-hi);
+      padding: 5px 9px; border-radius: 4px;
+      font-size: 11px; font-family: var(--font-mono); color: #e6edf7;
       pointer-events: none;
-      backdrop-filter: blur(4px);
     }
+    .chart-box { position: relative; height: 290px; width: 100%; }
 
-    table { width: 100%; border-collapse: collapse; font-size: 12px; }
+    table { width: 100%; border-collapse: collapse; font-size: 11.5px; }
     th, td { padding: 7px 9px; border-bottom: 1px solid var(--border); text-align: left; }
-    th { color: #94a3b8; font-weight: 700; font-size: 11px; text-transform: uppercase; background: rgba(22,32,51,0.65); }
+    th { color: var(--muted); font-weight: 700; font-size: 10.5px; text-transform: uppercase; font-family: var(--font-mono); background: var(--surface); }
     tr:hover td { background: rgba(56, 189, 248, 0.05); }
 
-    .frame-grid {
-      display: grid;
-      grid-template-columns: repeat(auto-fill, minmax(135px, 1fr));
-      gap: 8px;
-      max-height: 360px;
-      overflow-y: auto;
-      padding: 4px;
-    }
-    .frame-card {
-      background: var(--card);
-      border: 2px solid var(--border);
-      border-radius: 8px;
-      overflow: hidden;
-      cursor: pointer;
-      font-size: 11px;
-    }
+    .frame-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(132px, 1fr)); gap: 8px; max-height: 340px; overflow-y: auto; }
+    .frame-card { background: var(--surface); border: 2px solid var(--border); border-radius: 5px; overflow: hidden; cursor: pointer; font-size: 10.5px; }
     .frame-card.selected { border-color: var(--green); }
-    .frame-card.rejected { opacity: 0.55; border-style: dashed; }
-    .frame-card img { width: 100%; height: 82px; object-fit: cover; display: block; }
-    .frame-card .meta { padding: 5px 6px; line-height: 1.35; }
+    .frame-card.rejected { opacity: 0.5; border-style: dashed; }
+    .frame-card img { width: 100%; height: 78px; object-fit: cover; display: block; }
+    .frame-card .meta { padding: 4px 6px; font-family: var(--font-mono); }
 
-    .animal-grid {
-      display: grid;
-      grid-template-columns: repeat(auto-fill, minmax(165px, 1fr));
-      gap: 10px;
-    }
-    .animal-card {
-      background: var(--card);
-      border: 2px solid var(--border);
-      border-radius: 10px;
-      overflow: hidden;
-      cursor: pointer;
-      transition: border-color 0.15s;
-    }
+    .animal-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(156px, 1fr)); gap: 9px; }
+    .animal-card { background: var(--surface); border: 2px solid var(--border); border-radius: 6px; overflow: hidden; cursor: pointer; }
     .animal-card.active { border-color: var(--accent); }
-    .animal-card img { width: 100%; height: 120px; object-fit: contain; background: #0b1120; display: block; }
-    .animal-card .info { padding: 8px; font-size: 12px; }
+    .animal-card img { width: 100%; height: 112px; object-fit: contain; background: #06090f; display: block; }
+    .animal-card .info { padding: 7px; font-size: 11.5px; }
   </style>
 </head>
 <body>
   <header>
     <div class="brand">
-      <div class="brand-badge">CV-11</div>
+      <div class="brand-tag">CV-11 LAB</div>
       <div>
-        <h1>Multi-Modal 3D Reconstruction & AI Shape Completion Studio</h1>
-        <small>RTX 3050 4 GB Optimized · CasMVSNet · PatchmatchMVS · YOLOv8n-seg Video-to-3D · AnimalResUNet3D</small>
+        <h1>Computer Vision 3D Reconstruction & Iterative ML Studio</h1>
+        <small>Target-Only Isolation · Clean Geometry (No Sloppy Patching) · 5 MVS Algorithms · RTX 3050 4 GB</small>
       </div>
     </div>
-    <nav class="tabs" id="main-tabs">
-      <button class="active" data-tab="dashboard">1. Dashboard</button>
-      <button data-tab="image">2. Image 3D</button>
-      <button data-tab="video">3. Video 3D</button>
-      <button data-tab="animal">4. Animal Completion</button>
-      <button data-tab="viewer">5. 3D Model Viewer</button>
-      <button data-tab="monitor">6. Training & Benchmarks</button>
+    <nav class="tabs" id="main-tabs" aria-label="Primary Workspace">
+      <button class="active" data-tab="dashboard">01 Dashboard</button>
+      <button data-tab="image">02 Image 3D & Isolation</button>
+      <button data-tab="video">03 Video 3D</button>
+      <button data-tab="animal">04 Animal AI</button>
+      <button data-tab="viewer">05 3D Inspector & Compare</button>
+      <button data-tab="monitor">06 ML Charts & Reports</button>
     </nav>
-    <div class="gpu-pill" id="header-gpu-pill">
+    <div class="gpu-pill">
       <span class="dot" id="gpu-dot"></span>
-      <span id="gpu-pill-text">Loading GPU...</span>
+      <span id="gpu-pill-text">GPU Loading...</span>
     </div>
   </header>
+
+  <div id="toast-banner" role="status" aria-live="polite"></div>
 
   <main>
     <!-- ================= TAB 1: DASHBOARD ================= -->
     <section id="tab-dashboard" class="tab-panel active">
       <div class="grid-4">
         <div class="stat-box">
-          <div class="stat-label">GPU & VRAM (RTX 3050 4 GB)</div>
+          <div class="stat-label">GPU / VRAM (RTX 3050 4 GB)</div>
           <div class="stat-val" id="dash-vram">--</div>
           <div class="bar-track"><div class="bar-fill" id="dash-vram-bar" style="width:0%"></div></div>
-          <div class="subtext" id="dash-gpu-sub" style="margin-top:6px;">--</div>
+          <div class="subtext mono" id="dash-gpu-sub" style="margin-top:6px;">--</div>
         </div>
         <div class="stat-box">
-          <div class="stat-label">CPU & Host RAM</div>
+          <div class="stat-label">Host CPU & RAM</div>
           <div class="stat-val" id="dash-ram">--</div>
-          <div class="subtext" id="dash-cpu-sub" style="margin-top:6px;">--</div>
+          <div class="subtext mono" id="dash-cpu-sub" style="margin-top:6px;">--</div>
         </div>
         <div class="stat-box">
-          <div class="stat-label">Disk Safety (D: Storage / C: Guard)</div>
+          <div class="stat-label">Disk Safety (D: / C:)</div>
           <div class="stat-val" id="dash-disk-d">--</div>
-          <div class="subtext" id="dash-disk-sub" style="margin-top:6px;">--</div>
+          <div class="subtext mono" id="dash-disk-sub" style="margin-top:6px;">--</div>
         </div>
         <div class="stat-box">
-          <div class="stat-label">GPU Scheduler & Queue</div>
-          <div class="stat-val" id="dash-sched">Idle</div>
-          <div class="subtext" id="dash-sched-sub" style="margin-top:6px;">Single-GPU lock active</div>
+          <div class="stat-label">Target Isolation Proof</div>
+          <div class="stat-val" id="dash-iso-purity">--</div>
+          <div class="subtext mono" id="dash-sched-sub" style="margin-top:6px;">Wooden table + clutter removal</div>
         </div>
       </div>
 
       <div class="card" style="margin-top:14px;">
         <h2>
-          <span>Trạng thái Module & Checkpoint Hệ thống</span>
+          <span>System Modules, Iterative Checkpoints & Defense Report Export</span>
           <div class="btn-row" style="margin:0;">
             <button class="btn ghost" id="btn-refresh-dash">Làm mới</button>
-            <button class="btn amber" id="btn-cleanup-jobs">Dọn jobs cũ (giữ 20)</button>
+            <a class="btn green" href="/api/report/download/md" download>Tải Báo cáo (.MD)</a>
+            <a class="btn ghost" href="/api/report/download/tex" download>Bảng LaTeX (.TEX)</a>
+            <button class="btn amber" id="btn-cleanup-jobs">Dọn jobs cũ</button>
           </div>
         </h2>
         <div class="btn-row" id="dash-components"></div>
@@ -414,96 +406,124 @@
 
       <div class="grid-2">
         <div class="card">
-          <h2>Dự án & Jobs gần đây</h2>
+          <h2>Recent Jobs (Mở 3D hoặc nạp vào Split Comparator B)</h2>
           <div style="overflow-x:auto;">
             <table>
-              <thead><tr><th>Job ID</th><th>Loại</th><th>Tiêu đề</th><th>Trạng thái</th><th>Xem 3D</th></tr></thead>
+              <thead><tr><th>ID</th><th>Type</th><th>Title</th><th>Status</th><th>Actions</th></tr></thead>
               <tbody id="dash-recent-jobs"></tbody>
             </table>
           </div>
         </div>
         <div class="card">
-          <h2>Dataset Registry & Anti-Leakage Policy</h2>
+          <h2>Dataset Registry & Zero-Leakage Policy</h2>
           <div id="dash-datasets" class="subtext">Đang tải Dataset Registry...</div>
         </div>
       </div>
     </section>
 
-    <!-- ================= TAB 2: IMAGE RECONSTRUCTION ================= -->
+    <!-- ================= TAB 2: IMAGE 3D & TARGET ISOLATION ================= -->
     <section id="tab-image" class="tab-panel">
       <div class="split-left">
         <div>
           <div class="card">
-            <h2>A. Tái tạo từ DTU Benchmark Scan (2–49 ảnh)</h2>
-            <label class="field">Chọn cảnh DTU (22 scenes)</label>
+            <h2>A. DTU Benchmark Scan (2–49 ảnh · 5 Thuật toán)</h2>
+            <label class="field">Cảnh DTU (22 scenes)</label>
             <select id="img-scan-select"></select>
 
             <div class="grid-2">
               <div>
-                <label class="field">Thuật toán MVS</label>
+                <label class="field">Thuật toán MVS chính</label>
                 <select id="img-model-select">
-                  <option value="casmvsnet">CasMVSNet (Baseline)</option>
+                  <option value="casmvsnet_refined">CasMVSNet + Refiner (Best)</option>
+                  <option value="casmvsnet_ft">CasMVSNet-FT (Học lặp)</option>
+                  <option value="casmvsnet">CasMVSNet (Baseline gốc)</option>
                   <option value="patchmatch">PatchmatchMVS (CUDA)</option>
-                  <option value="mvsnet">MVSNetClassic (Trained)</option>
+                  <option value="mvsnet">MVSNetClassic (Học lặp)</option>
                 </select>
               </div>
               <div>
-                <label class="field">Hoàn thiện bề mặt</label>
+                <label class="field">Chế độ dựng bề mặt</label>
                 <select id="img-completion-select">
-                  <option value="watertight">Watertight (kín lỗ)</option>
-                  <option value="balanced">Balanced (tự nhiên)</option>
-                  <option value="strict">Strict (chỉ MVS gốc)</option>
+                  <option value="clean_strict">Clean Strict (Sạch · Không chắp vá)</option>
+                  <option value="balanced">Balanced (Lấp lỗ nhỏ)</option>
+                  <option value="watertight">Watertight (Đóng kín khối)</option>
                 </select>
               </div>
             </div>
 
-            <label class="field">Chế độ chọn góc nhìn</label>
-            <select id="img-sampling-select">
-              <option value="optimal">Optimal (vòm đối xứng tối ưu)</option>
-              <option value="uniform">Uniform (cách đều)</option>
-              <option value="random">Random (ngẫu nhiên)</option>
-              <option value="custom">Custom (chọn tay bên dưới)</option>
-            </select>
+            <div class="grid-2">
+              <div>
+                <label class="field">Cách chọn góc nhìn</label>
+                <select id="img-sampling-select">
+                  <option value="optimal">Optimal Dome</option>
+                  <option value="uniform">Uniform (Cách đều)</option>
+                  <option value="random">Random</option>
+                  <option value="custom">Custom (Chọn tay)</option>
+                </select>
+              </div>
+              <div>
+                <label class="field">Thuật toán B (Để so sánh)</label>
+                <select id="img-compare-b">
+                  <option value="patchmatch">PatchmatchMVS (CUDA)</option>
+                  <option value="casmvsnet">CasMVSNet (Baseline gốc)</option>
+                  <option value="mvsnet">MVSNetClassic (Học lặp)</option>
+                  <option value="casmvsnet_ft">CasMVSNet-FT</option>
+                </select>
+              </div>
+            </div>
 
-            <label class="field">Số ảnh đầu vào: <strong id="img-views-val">3</strong> / <span id="img-views-max">49</span></label>
+            <label class="field">Số ảnh: <strong class="mono" id="img-views-val">3</strong> / <span class="mono" id="img-views-max">49</span></label>
             <input type="range" id="img-views-slider" min="2" max="49" value="3" />
 
-            <div class="subtext" style="margin-top:6px;">Bấm vào thumbnail để chọn/bỏ ảnh khi dùng chế độ Custom:</div>
+            <label class="check-row">
+              <input type="checkbox" id="img-isolate-chk" checked />
+              <span>Bật Target-Only 3D Isolator (RANSAC lọc mặt bàn + DBSCAN lọc vật lạ)</span>
+            </label>
+
             <div class="thumb-strip" id="img-scan-thumbs"></div>
 
             <div class="btn-row">
-              <button class="btn" id="btn-run-dtu">Dựng 3D Scan này</button>
-              <button class="btn green" id="btn-compare-dtu">So sánh CasMVSNet vs PatchMatch</button>
+              <button class="btn" id="btn-run-dtu">Dựng 3D Sạch</button>
+              <button class="btn green" id="btn-compare-dtu">So sánh A ↔ B (Đồng bộ 3D)</button>
             </div>
           </div>
 
           <div class="card">
-            <h2>B. Upload Ảnh Thực Tế (COLMAP + MVS)</h2>
-            <div class="subtext">Hỗ trợ 2–49 ảnh JPEG/PNG. Kiểm tra mờ, ảnh trùng và độ đa dạng góc nhìn trước khi dựng.</div>
-            <label class="field">Chọn 2–49 ảnh vật thể</label>
+            <h2>B. Upload Ảnh Thực Tế — Dựng Đúng 1 Vật Thể (Bỏ Bàn Gỗ & Đồ Cạnh)</h2>
+            <label class="field">Yêu cầu vật thể cần dựng (VD: mô hình, dog, chair, bottle — để trống = tự tách vật thể chính)</label>
+            <input type="text" id="img-target-prompt" placeholder="VD: mô hình, tượng, bottle, chair, dog..." />
+            <label class="field">Chọn 2–49 ảnh thực tế (JPEG/PNG)</label>
             <input type="file" id="img-upload-input" accept="image/*" multiple />
             <div class="btn-row">
-              <button class="btn ghost" id="btn-inspect-imgs">Kiểm tra chất lượng ảnh</button>
-              <button class="btn" id="btn-upload-reconstruct">Tải lên & Dựng 3D</button>
+              <button class="btn ghost" id="btn-inspect-imgs">Kiểm tra chất lượng</button>
+              <button class="btn" id="btn-upload-reconstruct">Tách đúng vật thể & Dựng 3D</button>
               <button class="btn amber" id="btn-load-fallback">DTU Dự phòng</button>
             </div>
-            <div id="img-quality-box" style="margin-top:10px;"></div>
+            <div id="img-quality-box" style="margin-top:8px;"></div>
           </div>
         </div>
 
         <div>
           <div class="card">
             <h2>
-              <span>Tiến trình & Trực quan hóa Các Giai đoạn MVS</span>
-              <button class="btn green" id="btn-img-open-viewer" disabled>Mở trong 3D Viewer</button>
+              <span>Trực quan Pipeline MVS, Lọc Bàn/Nhiễu & Sai số Định lượng</span>
+              <div class="btn-row" style="margin:0;">
+                <button class="btn green" id="btn-img-open-viewer" disabled>Mở 3D Inspector</button>
+                <button class="btn amber" id="btn-img-open-heatmap" disabled>Xem Error Heatmap (mm)</button>
+              </div>
             </h2>
-            <div class="status-banner" id="img-status-box">Chọn cảnh DTU hoặc tải ảnh lên để bắt đầu tái tạo 3D.</div>
+            <div class="status-banner" id="img-status-box">Mặc định dùng chế độ Clean Strict (không chắp vá back-shell giả) + RANSAC lọc bàn & DBSCAN lọc cụm lạ.</div>
+            <div id="img-metrics-strip"></div>
             <div id="img-prov-summary"></div>
-            <div class="vis-grid" id="img-vis-grid" style="margin-top:10px;">
-              <div class="vis-card"><img id="vis-step1" alt="Ref" /><div class="cap">1. Reference Image</div></div>
-              <div class="vis-card"><img id="vis-step2" alt="Depth" /><div class="cap">2. Depth Map</div></div>
-              <div class="vis-card"><img id="vis-step3" alt="Prob" /><div class="cap">3. Confidence / Prob Map</div></div>
-              <div class="vis-card"><img id="vis-step4" alt="Fusion" /><div class="cap">4. Fusion + Auto-Completion</div></div>
+            <div class="vis-grid" style="margin-top:10px;">
+              <div class="vis-card"><img id="vis-step1" alt="Reference view" /><div class="cap">1. Reference Image</div></div>
+              <div class="vis-card"><img id="vis-step2" alt="Depth map" /><div class="cap">2. Depth Map (Refined)</div></div>
+              <div class="vis-card"><img id="vis-step3" alt="Confidence map" /><div class="cap">3. Clean Confidence Map</div></div>
+              <div class="vis-card"><img id="vis-step4" alt="Fusion visual" /><div class="cap">4. Clean Observed Fusion</div></div>
+            </div>
+            <div id="img-isolation-preview-wrap" style="margin-top:10px; display:none;">
+              <h3>2D Target-Only Isolation Preview (Input vs Tách riêng vật thể)</h3>
+              <img id="img-isolation-preview" alt="2D target isolation" style="width:100%; max-height:360px; object-fit:contain; border-radius:6px; border:1px solid var(--border);" />
             </div>
             <div id="img-compare-results" style="margin-top:12px;"></div>
           </div>
@@ -511,91 +531,92 @@
       </div>
     </section>
 
-    <!-- ================= TAB 3: VIDEO RECONSTRUCTION ================= -->
+    <!-- ================= TAB 3: VIDEO 3D ================= -->
     <section id="tab-video" class="tab-panel">
       <div class="split-left">
         <div>
           <div class="card">
-            <h2>Bước 1. Upload & Cắt vùng thời gian Video</h2>
+            <h2>1. Upload & Trim Video Đa Vật Thể</h2>
             <input type="file" id="vid-upload-input" accept="video/mp4,video/quicktime,video/x-msvideo,video/webm,.mp4,.mov,.avi,.mkv" />
-            <div class="grid-3" style="margin-top:8px;">
+            <div class="grid-3" style="margin-top:6px;">
               <div><label class="field">Start (s)</label><input type="number" id="vid-start" value="0" min="0" step="0.5" /></div>
               <div><label class="field">End (s, 0=hết)</label><input type="number" id="vid-end" value="0" min="0" step="0.5" /></div>
               <div><label class="field">Sample FPS</label><input type="number" id="vid-fps" value="3" min="0.5" max="8" step="0.5" /></div>
             </div>
             <div class="btn-row">
-              <button class="btn" id="btn-vid-upload">Upload & Trích Working Frames</button>
-              <button class="btn ghost" id="btn-vid-trim" disabled>Áp dụng vùng Trim</button>
+              <button class="btn" id="btn-vid-upload">Upload & Trích Frames</button>
+              <button class="btn ghost" id="btn-vid-trim" disabled>Áp dụng Trim</button>
             </div>
-            <video id="vid-player" controls style="width:100%; margin-top:10px; border-radius:8px; display:none; max-height:220px; background:#000;"></video>
+            <video id="vid-player" controls style="width:100%; margin-top:10px; border-radius:6px; display:none; max-height:210px; background:#000;"></video>
           </div>
 
           <div class="card">
-            <h2>Bước 2–3. Chọn Vật thể & Chạy Tracking / Segmentation</h2>
-            <label class="field">Frame tham chiếu: <strong id="vid-frame-label">0</strong></label>
+            <h2>2–3. Chọn Đúng 1 Vật Thể, Tracking & Phân Đoạn</h2>
+            <label class="field">Frame tham chiếu: <strong class="mono" id="vid-frame-label">0</strong></label>
             <input type="range" id="vid-frame-slider" min="0" max="0" value="0" disabled />
             <div class="btn-row">
-              <button class="btn" id="btn-vid-detect" disabled>Phát hiện vật thể (YOLOv8n-seg)</button>
+              <button class="btn" id="btn-vid-detect" disabled>Phát hiện đa vật thể (YOLOv8n-seg)</button>
             </div>
             <div id="vid-det-badges" class="btn-row"></div>
-            <label class="field">Hoặc chọn bằng mô tả văn bản (VD: chair, ghế, dog, car...)</label>
-            <input type="text" id="vid-text-query" placeholder="Nhập tên vật thể cần giữ lại..." />
-            <label class="field">Số frame thông minh cần chọn: <strong id="vid-target-k-val">12</strong></label>
+            <label class="field">Hoặc chọn bằng mô tả văn bản (VD: chair, ghế, dog, bottle...)</label>
+            <input type="text" id="vid-text-query" placeholder="Nhập đúng vật thể cần dựng 3D..." />
+            <label class="field">Số frame thông minh: <strong class="mono" id="vid-target-k-val">12</strong></label>
             <input type="range" id="vid-target-k" min="3" max="28" value="12" />
             <div class="btn-row">
-              <button class="btn green" id="btn-vid-track" disabled>Track, Phân đoạn & Chọn Frame</button>
+              <button class="btn green" id="btn-vid-track" disabled>Track, Tách Nền & Chọn Frame</button>
             </div>
           </div>
 
           <div class="card">
-            <h2>Bước 5. Tái tạo 3D riêng Vật thể đã chọn</h2>
+            <h2>5. Tái tạo 3D Sạch (Chỉ Vật Thể Đã Chọn)</h2>
             <div class="grid-2">
               <div>
                 <label class="field">Thuật toán MVS</label>
                 <select id="vid-model">
-                  <option value="casmvsnet">CasMVSNet (Baseline)</option>
-                  <option value="patchmatch">PatchmatchMVS (CUDA)</option>
-                  <option value="mvsnet">MVSNetClassic</option>
+                  <option value="casmvsnet_refined">CasMVSNet + Refiner</option>
+                  <option value="casmvsnet_ft">CasMVSNet-FT</option>
+                  <option value="casmvsnet">CasMVSNet Base</option>
+                  <option value="patchmatch">PatchmatchMVS</option>
                 </select>
               </div>
               <div>
-                <label class="field">Hoàn thiện bề mặt</label>
+                <label class="field">Chế độ bề mặt</label>
                 <select id="vid-completion">
-                  <option value="watertight">Watertight</option>
+                  <option value="clean_strict">Clean Strict (Không chắp vá)</option>
                   <option value="balanced">Balanced</option>
-                  <option value="strict">Strict</option>
+                  <option value="watertight">Watertight</option>
                 </select>
               </div>
             </div>
             <div class="btn-row">
-              <button class="btn" id="btn-vid-reconstruct" disabled>Chạy Video-to-3D (Chỉ vật thể đã chọn)</button>
-              <button class="btn green" id="btn-vid-open-viewer" disabled>Xem vật thể 3D</button>
+              <button class="btn" id="btn-vid-reconstruct" disabled>Dựng 3D Riêng Vật Thể Này</button>
+              <button class="btn green" id="btn-vid-open-viewer" disabled>Xem 3D</button>
             </div>
           </div>
         </div>
 
         <div>
           <div class="card">
-            <h2>Khung hình tương tác — Click trực tiếp lên vật thể cần tái tạo 3D</h2>
-            <div class="status-banner" id="vid-status-box">Tải video MP4/MOV/AVI lên, phát hiện vật thể rồi click trực tiếp lên đúng vật thể muốn dựng 3D.</div>
+            <h2>Khung hình tương tác — Click trực tiếp lên vật thể cần tách khỏi cảnh</h2>
+            <div class="status-banner" id="vid-status-box">Tải video MP4/MOV/AVI lên, phát hiện vật thể rồi click trực tiếp lên đúng vật thể muốn tái tạo.</div>
             <div class="canvas-wrap" id="vid-canvas-wrap">
-              <img id="vid-detect-img" alt="Video frame canvas" style="display:none;" />
+              <img id="vid-detect-img" alt="Video interactive frame" style="display:none;" />
               <div class="click-marker" id="vid-click-marker"></div>
-              <div class="subtext" id="vid-canvas-placeholder" style="padding:60px 20px;">Chưa có video nào được tải lên.</div>
+              <div class="subtext" id="vid-canvas-placeholder" style="padding:55px 20px;">Chưa có video nào được tải lên.</div>
             </div>
             <div id="vid-motion-box" style="margin-top:10px;"></div>
             <div class="grid-2" id="vid-previews-grid" style="margin-top:10px; display:none;">
-              <div class="vis-card"><img id="vid-track-preview" alt="Tracking preview" /><div class="cap">Tracking Contact Sheet (Persistent ID)</div></div>
-              <div class="vis-card"><img id="vid-seg-preview" alt="Segmentation preview" /><div class="cap">Isolated Object Segmentation Masks</div></div>
+              <div class="vis-card"><img id="vid-track-preview" alt="Tracking preview" /><div class="cap">Tracking Contact Sheet</div></div>
+              <div class="vis-card"><img id="vid-seg-preview" alt="Segmentation preview" /><div class="cap">Isolated Object Masks</div></div>
             </div>
           </div>
 
           <div class="card">
             <h2>
-              <span>Bước 4. Smart Frame Selection (Click để Thêm / Bỏ frame thủ công)</span>
+              <span>4. Smart Frame Selection (Click thêm/bỏ frame thủ công)</span>
               <div class="btn-row" style="margin:0;">
                 <button class="btn ghost" id="btn-vid-reselect" disabled>Chạy lại Smart Select</button>
-                <button class="btn green" id="btn-vid-save-frames" disabled>Lưu danh sách frame đã sửa</button>
+                <button class="btn green" id="btn-vid-save-frames" disabled>Lưu danh sách frame</button>
               </div>
             </h2>
             <div class="subtext" id="vid-frames-summary">Chưa có danh sách frame.</div>
@@ -605,174 +626,224 @@
       </div>
     </section>
 
-    <!-- ================= TAB 4: ANIMAL SHAPE COMPLETION ================= -->
+    <!-- ================= TAB 4: ANIMAL AI ================= -->
     <section id="tab-animal" class="tab-panel">
       <div class="split-left">
         <div>
           <div class="card">
-            <h2>Nhánh AI Độc lập · Animal Shape Completion</h2>
-            <div class="subtext" id="animal-dataset-info">Đang tải thông tin CV11-Animal3D-Synth-v1...</div>
-            <h3>1. Chọn mẫu động vật Held-Out Test (6 loài — chưa từng thấy khi train)</h3>
-            <div class="animal-grid" id="animal-sample-grid"></div>
+            <h2>Animal Shape Completion · 6 Loài Held-Out Test</h2>
+            <div class="subtext" id="animal-dataset-info">Đang tải CV11-Animal3D-Synth-v1...</div>
+            <div class="animal-grid" id="animal-sample-grid" style="margin-top:10px;"></div>
             <div class="grid-2" style="margin-top:10px;">
               <div>
-                <label class="field">Chế độ che khuất (Partial View)</label>
+                <label class="field">Chế độ che khuất</label>
                 <select id="animal-partial-idx">
-                  <option value="0">Partial #0 (2 views front-right)</option>
-                  <option value="1">Partial #1 (2 views front-left)</option>
+                  <option value="0">Partial #0 (Front-Right)</option>
+                  <option value="1">Partial #1 (Front-Left)</option>
                 </select>
               </div>
               <div style="display:flex; align-items:flex-end;">
-                <button class="btn green" id="btn-animal-run-sample" style="width:100%;">Chạy AI Shape Completion</button>
+                <button class="btn green" id="btn-animal-run-sample" style="width:100%;">Chạy AnimalResUNet3D</button>
               </div>
             </div>
           </div>
 
           <div class="card">
-            <h2>2. Hoặc Upload Point Cloud / Mesh động vật chưa hoàn chỉnh (.ply/.obj)</h2>
-            <label class="field">Loài động vật (tùy chọn)</label>
+            <h2>Hoặc Upload 3D Động Vật Chưa Hoàn Chỉnh (.ply/.obj)</h2>
             <select id="animal-upload-species">
               <option value="auto">Auto-detect</option>
-              <option value="dog">Dog</option>
-              <option value="cat">Cat</option>
-              <option value="horse">Horse</option>
-              <option value="deer">Deer</option>
-              <option value="bear">Bear</option>
-              <option value="elephant">Elephant</option>
+              <option value="dog">Dog</option><option value="cat">Cat</option>
+              <option value="horse">Horse</option><option value="deer">Deer</option>
+              <option value="bear">Bear</option><option value="elephant">Elephant</option>
             </select>
-            <label class="field">Tệp 3D chưa hoàn chỉnh (.ply / .obj / .stl)</label>
-            <input type="file" id="animal-upload-file" accept=".ply,.obj,.stl,.glb" />
-            <div class="btn-row">
-              <button class="btn" id="btn-animal-upload">Upload & Hoàn thiện bằng AI</button>
-            </div>
+            <input type="file" id="animal-upload-file" accept=".ply,.obj,.stl,.glb" style="margin-top:8px;" />
+            <div class="btn-row"><button class="btn" id="btn-animal-upload">Upload & AI Completion</button></div>
           </div>
         </div>
 
         <div>
           <div class="card">
             <h2>
-              <span>Kết quả Hoàn thiện & Phân tách 3 vùng Observed / Inferred / Uncertain</span>
+              <span>Before vs After & 3 Vùng Observed / Inferred / Uncertain</span>
               <div class="btn-row" style="margin:0;">
-                <button class="btn ghost" id="btn-animal-view-before" disabled>Xem Before (Thiếu)</button>
-                <button class="btn" id="btn-animal-view-after" disabled>Xem After (AI Hoàn thiện)</button>
+                <button class="btn green" id="btn-animal-compare-split" disabled>So sánh Before ↔ After Đồng bộ</button>
                 <button class="btn amber" id="btn-animal-view-prov" disabled>Xem 3 Vùng Provenance</button>
               </div>
             </h2>
-            <div class="status-banner" id="animal-status-box">Chọn một cá thể Test Animal bên trái và nhấn "Chạy AI Shape Completion" để xem Before vs After + 3 vùng dữ liệu thực/dự đoán.</div>
+            <div class="status-banner" id="animal-status-box">Chọn một cá thể Held-Out Test bên trái để chạy AI Shape Completion và so sánh Before ↔ After xoay đồng bộ.</div>
             <div id="animal-prov-box"></div>
-            <div id="animal-6metrics-box" style="margin-top:12px;"></div>
+            <div id="animal-6metrics-box" style="margin-top:10px;"></div>
             <div class="grid-2" id="animal-charts-box" style="margin-top:12px;"></div>
           </div>
         </div>
       </div>
     </section>
 
-    <!-- ================= TAB 5: 3D MODEL VIEWER ================= -->
+    <!-- ================= TAB 5: 3D INSPECTOR & SYNCED DUAL COMPARATOR ================= -->
     <section id="tab-viewer" class="tab-panel">
       <div class="card">
         <h2>
-          <span>WebGL 3D Model Viewer (Three.js · Orbit / Zoom / Pan / Wireframe / Point Cloud / Provenance)</span>
+          <span>Three.js 3D Lab Inspector · Dual Synced Comparator · Error Heatmap · Frustums · 3D Ruler & Slicer</span>
           <div class="btn-row" style="margin:0;">
-            <button class="btn ghost" id="btn-vw-fb-cas3">DTU CasMVSNet 3v</button>
-            <button class="btn ghost" id="btn-vw-fb-cas5">DTU CasMVSNet 5v</button>
-            <button class="btn ghost" id="btn-vw-fb-mvs3">DTU MVSNet 3v</button>
+            <button class="btn active-toggle" id="btn-layout-single">Single View</button>
+            <button class="btn ghost" id="btn-layout-split">Split Synced A ↔ B</button>
+            <button class="btn ghost" id="btn-vw-fb-cas3">DTU Fallback 3v</button>
           </div>
         </h2>
 
-        <div class="btn-row" style="margin-bottom:10px; align-items:center;">
+        <div class="btn-row" style="margin-bottom:8px;">
           <button class="btn active-toggle" data-vmode="mesh" id="btn-mode-mesh">Mesh (Màu thật)</button>
-          <button class="btn ghost" data-vmode="provenance" id="btn-mode-prov">3 Vùng Observed / Inferred / Uncertain</button>
-          <button class="btn ghost" data-vmode="before" id="btn-mode-before">Before (Partial Input)</button>
+          <button class="btn ghost" data-vmode="error_heatmap" id="btn-mode-heatmap">Error Heatmap (mm)</button>
+          <button class="btn ghost" data-vmode="provenance" id="btn-mode-prov">3 Vùng Provenance</button>
+          <button class="btn ghost" data-vmode="before" id="btn-mode-before">Before (Partial)</button>
           <button class="btn ghost" data-vmode="pcd" id="btn-mode-pcd">Point Cloud</button>
           <button class="btn ghost" id="btn-toggle-wire">Wireframe: OFF</button>
-          <button class="btn ghost" id="btn-toggle-rot">Auto-Rotate: ON</button>
-          <button class="btn ghost" id="btn-reset-cam">Reset Camera</button>
-          <select id="vw-bg-select" style="width:auto;">
-            <option value="#0b1120">Nền: Dark Lab</option>
-            <option value="#1e293b">Nền: Slate Studio</option>
-            <option value="#f1f5f9">Nền: Light Paper</option>
-          </select>
-          <label style="font-size:12px; display:flex; align-items:center; gap:6px; color:#cbd5e1;">
-            Ánh sáng: <input type="range" id="vw-light-slider" min="0.4" max="2.6" step="0.1" value="1.35" style="width:95px;" />
-          </label>
+          <button class="btn ghost" id="btn-toggle-frustums">Camera Frustums: OFF</button>
+          <button class="btn ghost" id="btn-toggle-ruler">3D Ruler: OFF</button>
+          <button class="btn ghost" id="btn-toggle-rot">Auto-Rotate: OFF</button>
+          <button class="btn ghost" id="btn-reset-cam">Reset Cam</button>
         </div>
 
-        <div id="viewer-canvas-container">
-          <div id="viewer-hud">Chưa tải mô hình 3D. Bấm một mô hình DTU Dự phòng hoặc chạy pipeline để xem.</div>
+        <div class="grid-3" style="margin-bottom:10px; background:var(--surface); padding:8px 12px; border-radius:6px; border:1px solid var(--border);">
+          <div>
+            <label class="field" style="margin-top:0;">Cắt lát mặt cắt (Clipping Plane Y): <span class="mono" id="clip-val">OFF</span></label>
+            <input type="range" id="vw-clip-slider" min="-1.1" max="1.2" step="0.02" value="1.2" />
+          </div>
+          <div>
+            <label class="field" style="margin-top:0;">Cường độ ánh sáng Studio: <span class="mono" id="light-val">1.35</span></label>
+            <input type="range" id="vw-light-slider" min="0.4" max="2.6" step="0.1" value="1.35" />
+          </div>
+          <div>
+            <label class="field" style="margin-top:0;">Nền Viewport</label>
+            <select id="vw-bg-select">
+              <option value="#0b0e14">Obsidian Lab</option>
+              <option value="#1e293b">Slate Neutral</option>
+              <option value="#f1f5f9">Light Technical Paper</option>
+            </select>
+          </div>
         </div>
 
-        <div id="viewer-prov-legend" style="margin-top:10px;"></div>
+        <div class="viewer-grid" id="viewer-grid">
+          <div class="vp-box" id="vp-a">
+            <div class="vp-hud" id="vp-a-hud">Viewport A · Sẵn sàng</div>
+          </div>
+          <div class="vp-box" id="vp-b" style="display:none;">
+            <div class="vp-hud" id="vp-b-hud">Viewport B (Synced Camera) · Chọn từ So sánh A ↔ B hoặc Dashboard</div>
+          </div>
+        </div>
 
-        <div class="btn-row" id="viewer-downloads" style="margin-top:10px;">
+        <div id="viewer-ruler-readout" class="status-banner" style="display:none;"></div>
+        <div id="viewer-diagnostics-bar" class="btn-row" style="margin-top:8px;"></div>
+        <div id="viewer-prov-legend" style="margin-top:6px;"></div>
+
+        <div class="btn-row" style="margin-top:10px;">
           <a class="btn green" id="dl-glb" href="#" download style="display:none;">Download .GLB</a>
           <a class="btn ghost" id="dl-obj" href="#" download style="display:none;">Download .OBJ</a>
           <a class="btn ghost" id="dl-ply" href="#" download style="display:none;">Download .PLY</a>
-          <a class="btn amber" id="dl-prov" href="#" download style="display:none;">Download Provenance .GLB</a>
-          <a class="btn ghost" id="dl-pcd" href="#" download style="display:none;">Download PointCloud .GLB</a>
+          <a class="btn amber" id="dl-heatmap" href="#" download style="display:none;">Error Heatmap .GLB</a>
+          <a class="btn ghost" id="dl-prov" href="#" download style="display:none;">Provenance .GLB</a>
+          <a class="btn ghost" id="dl-pcd" href="#" download style="display:none;">PointCloud .GLB</a>
         </div>
       </div>
     </section>
 
-    <!-- ================= TAB 6: TRAINING MONITOR & BENCHMARKS ================= -->
+    <!-- ================= TAB 6: ML ANALYTICS, INTERACTIVE CHARTS & DEFENSE REPORTS ================= -->
     <section id="tab-monitor" class="tab-panel">
       <div class="card">
         <h2>
-          <span>Training Monitor & Quantitative Benchmarks</span>
-          <button class="btn ghost" id="btn-refresh-monitor">Cập nhật số liệu mới nhất</button>
+          <span>Interactive Computer Vision & ML Analytics Suite (Chart.js + Live Iterative Training)</span>
+          <div class="btn-row" style="margin:0;">
+            <select id="ml-train-track" style="width:auto;">
+              <option value="refiner">Học lặp: MVSDepthRefinerNet</option>
+              <option value="casmvs">Học lặp: CasMVSNet-FT</option>
+              <option value="mvsnet">Học lặp: MVSNetClassic</option>
+            </select>
+            <button class="btn green" id="btn-launch-ml-train">Chạy thêm 1 đợt Học lặp</button>
+            <button class="btn ghost" id="btn-refresh-monitor">Cập nhật đồ thị</button>
+          </div>
         </h2>
+        <div id="ml-train-live-status" class="status-banner" style="display:none;"></div>
         <div class="status-banner warn">
-          <strong>Minh bạch khoa học:</strong> Số liệu DTU cục bộ được đo so với <code>49-view CasMVSNet teacher proxy</code> trên 3 cảnh held-out (<code>scan9, scan24, scan114</code>) và gắn nhãn rõ <code>DTU-Local-49v-Proxy</code> (không đánh tráo với Official DTU Laser STL). Số liệu Animal Completion được đo trên 6 cá thể held-out Test chưa từng xuất hiện khi train/val.
+          <strong>Chuẩn khoa học:</strong> Mọi mô hình học lặp chỉ train trên 7 cảnh DTU train + 1 cảnh val (`scan29`), <strong>tuyệt đối không chạm 3 cảnh held-out</strong> (`scan9, scan24, scan114`). Số liệu DTU gắn nhãn rõ <code>DTU-Local-49v-Proxy</code>, chế độ <code>clean_strict</code> không chắp vá.
         </div>
+      </div>
+
+      <!-- 6 LIVE INTERACTIVE CHART.JS GRAPHS -->
+      <div class="grid-2">
+        <div class="card">
+          <h2>1. Biểu đồ Hội tụ Học lặp (Loss / MAE / 3D IoU theo Epoch)
+            <select id="chart-conv-select" style="width:auto; font-size:11.5px;">
+              <option value="casmvsnet_ft">CasMVSNet Iterative FT (MAE mm)</option>
+              <option value="mvsnet">MVSNetClassic Multi-Round (MAE mm)</option>
+              <option value="refiner">MVSDepthRefinerNet (Raw vs Refined MAE)</option>
+              <option value="animal">AnimalResUNet3D (3D IoU & Missing Recall)</option>
+            </select>
+          </h2>
+          <div class="chart-box"><canvas id="cjs-convergence"></canvas></div>
+        </div>
+        <div class="card">
+          <h2>2. So sánh Đa Thuật Toán theo Tỷ lệ % (Acc@1mm · Acc@2mm · Comp@2mm · F-score@2mm)</h2>
+          <div class="chart-box"><canvas id="cjs-algo-bar"></canvas></div>
+        </div>
+      </div>
+
+      <div class="grid-2">
+        <div class="card">
+          <h2>3. Biểu đồ Radar Tổng hợp Hiệu năng Thuật toán (%)</h2>
+          <div class="chart-box"><canvas id="cjs-algo-radar"></canvas></div>
+        </div>
+        <div class="card">
+          <h2>4. Đường cong Phân bố Sai số Tích lũy (CDF: % điểm sai số &lt; τ mm)</h2>
+          <div class="chart-box"><canvas id="cjs-cdf"></canvas></div>
+        </div>
+      </div>
+
+      <div class="grid-2">
+        <div class="card">
+          <h2>5. Đường cong Precision–Recall Lọc Nhiễu Độ Tin Cậy (PR-AUC %)</h2>
+          <div class="chart-box"><canvas id="cjs-pr"></canvas></div>
+        </div>
+        <div class="card">
+          <h2>6. Kiểm chứng Tách Vật Thể Khỏi Bàn Gỗ & Đồ Xung Quanh (%)</h2>
+          <div class="chart-box"><canvas id="cjs-isolation"></canvas></div>
+        </div>
+      </div>
+
+      <div class="card">
+        <h2>Bảng Đánh giá Tổng hợp Đa Thuật Toán (3-View Held-Out · Clean Geometry)</h2>
+        <div style="overflow-x:auto;">
+          <table>
+            <thead><tr><th>Thuật toán</th><th>Acc @1mm (%)</th><th>Acc @2mm (%)</th><th>Comp @2mm (%)</th><th>F-score @2mm (%)</th><th>Overall (mm)</th><th>VRAM (GB)</th><th>Time (s)</th></tr></thead>
+            <tbody id="mon-summary-algos"></tbody>
+          </table>
+        </div>
+      </div>
+
+      <div class="card">
+        <h2>
+          <span>Xuất Báo Cáo Kỹ Thuật & Bảng LaTeX Bảo Vệ Đồ Án</span>
+          <div class="btn-row" style="margin:0;">
+            <a class="btn green" href="/api/report/download/md" download>Download Markdown</a>
+            <a class="btn ghost" href="/api/report/download/tex" download>Download LaTeX</a>
+            <a class="btn ghost" href="/api/report/download/json" download>Download JSON Suite</a>
+          </div>
+        </h2>
+        <div class="grid-2">
+          <div><h3>Markdown Summary</h3><textarea id="mon-report-md" rows="10" readonly style="font-family:var(--font-mono);font-size:11px;"></textarea></div>
+          <div><h3>LaTeX Table</h3><textarea id="mon-report-tex" rows="10" readonly style="font-family:var(--font-mono);font-size:11px;"></textarea></div>
+        </div>
+      </div>
+
+      <div class="card">
+        <h2>Thư viện Biểu đồ High-DPI Xuất Sẵn cho Slide & Word</h2>
         <div class="grid-2" id="mon-charts-grid"></div>
-      </div>
-
-      <div class="grid-2">
-        <div class="card">
-          <h2>AnimalResUNet3D Training Log (Loss / 3D IoU / VRAM)</h2>
-          <div style="max-height:290px; overflow:auto;">
-            <table>
-              <thead><tr><th>Epoch</th><th>Train Loss</th><th>Train IoU</th><th>Val Loss</th><th>Val IoU</th><th>Miss Recall</th><th>VRAM</th></tr></thead>
-              <tbody id="mon-animal-train"></tbody>
-            </table>
-          </div>
-        </div>
-        <div class="card">
-          <h2>MVSNetClassic Training Log (Depth SmoothL1 / MAE mm)</h2>
-          <div style="max-height:290px; overflow:auto;">
-            <table>
-              <thead><tr><th>Epoch</th><th>Train Loss</th><th>Train MAE</th><th>Val Loss</th><th>Val MAE</th><th>VRAM</th><th>Sec</th></tr></thead>
-              <tbody id="mon-mvsnet-train"></tbody>
-            </table>
-          </div>
-        </div>
-      </div>
-
-      <div class="grid-2">
-        <div class="card">
-          <h2>DTU Multi-Algorithm Benchmark (CasMVSNet vs PatchMatch vs MVSNet)</h2>
-          <div style="max-height:320px; overflow:auto;">
-            <table>
-              <thead><tr><th>Scene</th><th>Model</th><th>Views</th><th>Mode</th><th>Acc (mm)</th><th>Comp (mm)</th><th>Overall</th><th>VRAM</th></tr></thead>
-              <tbody id="mon-dtu-bench"></tbody>
-            </table>
-          </div>
-        </div>
-        <div class="card">
-          <h2>Animal Shape Completion Benchmark (6 Metrics · Held-Out Test)</h2>
-          <div style="max-height:320px; overflow:auto;">
-            <table>
-              <thead><tr><th>Individual</th><th>Method</th><th>Chamfer</th><th>F-score</th><th>IoU</th><th>P2S</th><th>Miss Acc</th><th>Obs Pres</th></tr></thead>
-              <tbody id="mon-animal-bench"></tbody>
-            </table>
-          </div>
-        </div>
       </div>
 
       <div class="card">
         <h2>Experiment Registry</h2>
-        <div style="max-height:280px; overflow:auto;">
+        <div style="max-height:260px; overflow:auto;">
           <table>
-            <thead><tr><th>Timestamp</th><th>Branch</th><th>Model</th><th>Commit</th><th>Dataset / Split</th><th>VRAM</th><th>Key Metrics</th></tr></thead>
+            <thead><tr><th>Timestamp</th><th>Branch</th><th>Model</th><th>Commit</th><th>Split</th><th>VRAM</th><th>Metrics</th></tr></thead>
             <tbody id="mon-exp-registry"></tbody>
           </table>
         </div>

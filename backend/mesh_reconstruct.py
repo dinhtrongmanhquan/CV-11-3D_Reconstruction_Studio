@@ -28,6 +28,12 @@ if str(BASE_DIR) not in sys.path:
     sys.path.insert(0, str(BASE_DIR))
 
 from pipelines.dtu_mvs.export_3d import export_bundle  # noqa: E402
+from pipelines.dtu_mvs.error_heatmap import (  # noqa: E402
+    compute_error_heatmap_glb,
+    compute_mesh_diagnostics,
+    export_camera_frustums_json,
+)
+from pipelines.isolation.target_isolator import clean_3d_table_and_clutter  # noqa: E402
 
 import numpy as np
 import open3d as o3d
@@ -482,6 +488,7 @@ def _export_double_sided_glb(
     fallback_pts: np.ndarray,
     fallback_cols: np.ndarray,
     target_faces: int = 60000,
+    gt_ply: Path | None = None,
 ) -> dict:
     o3d_mesh.remove_degenerate_triangles()
     o3d_mesh.remove_duplicated_triangles()
@@ -508,60 +515,95 @@ def _export_double_sided_glb(
     vcols = np.hstack([rgb, np.full((len(rgb), 1), 255, dtype=np.uint8)])
 
     tm = trimesh.Trimesh(vertices=verts, faces=faces, vertex_normals=norms, vertex_colors=vcols, process=False)
-    try:
-        trimesh.repair.fill_holes(tm)
-    except Exception:
-        pass
 
     bounds = tm.bounds
     center = (bounds[0] + bounds[1]) / 2.0
     diag = max(float(np.linalg.norm(bounds[1] - bounds[0])), 1e-6)
+    norm_scale = 2.0 / diag
     tm.apply_translation(-center)
-    tm.apply_scale(2.0 / diag)
+    tm.apply_scale(norm_scale)
 
-    edges = np.sort(np.vstack([tm.faces[:, [0, 1]], tm.faces[:, [1, 2]], tm.faces[:, [2, 0]]]), axis=1)
-    _, counts = np.unique(edges, axis=0, return_counts=True)
-    boundary_edges = int(np.sum(counts == 1))
-
-    # Transform real observed points into the exact same normalized mesh space for strict 3-zone provenance!
     obs_norm = None
     if fallback_pts is not None and len(fallback_pts) > 0:
-        obs_norm = ((fallback_pts @ R_upright.T) - center) * (2.0 / diag)
+        obs_norm = ((fallback_pts @ R_upright.T) - center) * norm_scale
 
     bundle = export_bundle(
         mesh=tm,
         out_dir=dst_glb.parent,
         prefix=dst_glb.stem,
         observed_points_norm=obs_norm,
-        observed_radius=0.045,
-        uncertain_radius=0.14,
+        observed_radius=0.042,
+        uncertain_radius=0.13,
     )
 
+    # Export 3D Camera Frustums + Angular Coverage for Three.js viewer
+    cam_stats = export_camera_frustums_json(
+        views=views,
+        R_upright=R_upright,
+        norm_center=center,
+        norm_scale=norm_scale,
+        out_json=dst_glb.parent / "cameras_3d.json",
+    )
+
+    # Exact geometric mesh diagnostics (boundary loops/holes, area, mm dimensions)
+    diag_stats = compute_mesh_diagnostics(tm, scale_factor_to_mm=diag / 2.0)
+
+    # Optional 3D Geometric Error Heatmap GLB when a GT point cloud is available
+    heatmap_stats = None
+    if gt_ply is not None and gt_ply.exists():
+        try:
+            heatmap_stats = compute_error_heatmap_glb(
+                verts_world=m_verts_world,
+                verts_norm=np.asarray(tm.vertices, dtype=np.float64),
+                faces=np.asarray(tm.faces, dtype=np.int32),
+                norms_norm=np.asarray(tm.vertex_normals, dtype=np.float64),
+                gt_ply_path=gt_ply,
+                out_glb=dst_glb.parent / f"{dst_glb.stem}_error_heatmap.glb",
+                max_err_mm=5.0,
+            )
+        except Exception:
+            heatmap_stats = None
+
+    export_files = {
+        "glb": Path(bundle["glb"]).name,
+        "provenance_glb": Path(bundle["provenance_glb"]).name,
+        "pcd_glb": Path(bundle["pcd_glb"]).name,
+        "obj": Path(bundle["obj"]).name,
+        "ply": Path(bundle["ply"]).name,
+        "cameras_json": "cameras_3d.json",
+    }
+    if heatmap_stats is not None:
+        export_files["error_heatmap_glb"] = heatmap_stats["heatmap_glb"]
+
     return {
-        "vertices": int(len(tm.vertices)),
-        "faces": int(len(tm.faces)),
-        "boundary_edges": boundary_edges,
-        "watertight": bool(tm.is_watertight),
+        "vertices": diag_stats["vertices"],
+        "faces": diag_stats["faces"],
+        "boundary_edges": diag_stats["boundary_edges"],
+        "hole_loops": diag_stats["hole_loops"],
+        "watertight": diag_stats["watertight"],
         "size_mb": bundle["size_mb"],
-        "provenance": bundle["provenance"],
-        "export_files": {
-            "glb": Path(bundle["glb"]).name,
-            "provenance_glb": Path(bundle["provenance_glb"]).name,
-            "pcd_glb": Path(bundle["pcd_glb"]).name,
-            "obj": Path(bundle["obj"]).name,
-            "ply": Path(bundle["ply"]).name,
+        "mesh_diagnostics": diag_stats,
+        "camera_coverage": {
+            "num_cameras": cam_stats["num_cameras"],
+            "azimuth_coverage_360_pct": cam_stats["azimuth_coverage_360_pct"],
+            "covered_sectors_12": cam_stats["covered_sectors_12"],
         },
+        "error_heatmap": heatmap_stats,
+        "provenance": bundle["provenance"],
+        "export_files": export_files,
     }
 
 
 def reconstruct_mesh_from_sparse(
     infer_dir: Path,
     dst_glb: Path,
-    completion: str = "watertight",
+    completion: str = "clean_strict",
     poisson_depth: int = 9,
     target_faces: int = 60000,
     vis_dir: Path | None = None,
     save_ply: Path | None = None,
+    isolate_target: bool = True,
+    gt_ply: Path | None = None,
 ) -> dict:
     t0 = time.time()
     meta = json.loads((infer_dir / "meta.json").read_text(encoding="utf-8"))
@@ -649,10 +691,11 @@ def reconstruct_mesh_from_sparse(
         if obs_valid.mean() < 0.04:
             obs_valid = (ref["prob"] >= 0.50) & non_bg
 
-        # Stage 1: 2D Harmonic Depth Inpainting for internal holes (disabled only in 'strict' mode)
-        if completion != "strict":
+        # Stage 1: Only run 2D harmonic hole inpainting when user explicitly selects balanced/watertight.
+        # In `clean_strict` / `strict` (NEW DEFAULT): ZERO sloppy patching — preserve pure observed geometry!
+        if completion in ("balanced", "watertight"):
             comp_d, comb_valid, inpainted = _harmonic_inpaint_depth_holes(
-                fused_d, obs_valid, non_bg, n_iters=14 if n_views <= 10 else 8
+                fused_d, obs_valid, non_bg, n_iters=10 if n_views <= 10 else 6
             )
         else:
             comp_d, comb_valid, inpainted = fused_d, obs_valid, np.zeros_like(obs_valid)
@@ -692,24 +735,18 @@ def reconstruct_mesh_from_sparse(
 
     R_upright = _compute_upright_rotation([v["ext"] for v in views])
 
-    # When running many views (n_views >= 8), trim pure-white flat studio tabletop skirt in bottom 16% of Y
-    # (preserves white snowy roofs at the top while keeping the reconstructed object large & clean!)
-    if n_views >= 8 and len(obs_pts) > 50000:
-        pts_u = obs_pts @ R_upright.T
-        norms_u = obs_norms @ R_upright.T
-        y_lo, y_hi = np.percentile(pts_u[:, 1], [1, 99])
-        y_cut = y_lo + 0.18 * (y_hi - y_lo)
-        bright_white = np.min(obs_cols, axis=1) > 0.80
-        flat_floor = norms_u[:, 1] > 0.65
-        is_tabletop = (pts_u[:, 1] < y_cut) & bright_white & flat_floor
-        if np.sum(~is_tabletop) > 30000:
-            obs_pts = obs_pts[~is_tabletop]
-            obs_norms = obs_norms[~is_tabletop]
-            obs_cols = obs_cols[~is_tabletop]
-            pcd = o3d.geometry.PointCloud()
-            pcd.points = o3d.utility.Vector3dVector(obs_pts)
-            pcd.normals = o3d.utility.Vector3dVector(obs_norms)
-            pcd.colors = o3d.utility.Vector3dVector(obs_cols)
+    # Layer 2 Target-Only 3D Isolation: RANSAC support-plane removal (wood/white/colored table) + DBSCAN clutter drop!
+    isolation_stats = None
+    if isolate_target and len(obs_pts) > 2500:
+        obs_pts, obs_norms, obs_cols, isolation_stats = clean_3d_table_and_clutter(
+            obs_pts, obs_norms, obs_cols, R_upright,
+            remove_support_plane=True,
+            keep_dominant_cluster=True,
+        )
+        pcd = o3d.geometry.PointCloud()
+        pcd.points = o3d.utility.Vector3dVector(obs_pts)
+        pcd.normals = o3d.utility.Vector3dVector(obs_norms)
+        pcd.colors = o3d.utility.Vector3dVector(obs_cols)
 
     if save_ply is not None:
         save_ply.parent.mkdir(parents=True, exist_ok=True)
@@ -718,7 +755,6 @@ def reconstruct_mesh_from_sparse(
     # Stage 2/3: Build Screened Poisson mesh according to completion mode
     synth_added = 0
     if completion == "watertight":
-        # Add conservative synthetic back-shell + flat base strictly inside the object's silhouette
         sp, sn, sc = _synthesize_solid_back_and_base(obs_pts, obs_norms, obs_cols, R_upright)
         synth_added = len(sp)
         if synth_added > 0:
@@ -734,35 +770,48 @@ def reconstruct_mesh_from_sparse(
         o3d_mesh, _ = o3d.geometry.TriangleMesh.create_from_point_cloud_poisson(
             pcd_full, depth=poisson_depth, scale=1.08, linear_fit=True
         )
-        # Only trim extreme far-away floating bubbles (> 24 mm from BOTH observed & synthetic support!)
-        # Leaves the closed watertight front + completed back + base 100% intact with ~0 holes!
         tree_sup = cKDTree(all_support_pts)
         dists, _ = tree_sup.query(np.asarray(o3d_mesh.vertices), k=1, workers=-1)
         o3d_mesh.remove_vertices_by_mask(dists > 24.0)
         o3d_mesh.remove_unreferenced_vertices()
     else:
-        o3d_mesh, _ = o3d.geometry.TriangleMesh.create_from_point_cloud_poisson(
-            pcd, depth=poisson_depth, scale=1.08, linear_fit=True
+        o3d_mesh, densities = o3d.geometry.TriangleMesh.create_from_point_cloud_poisson(
+            pcd, depth=poisson_depth, scale=1.06, linear_fit=True
         )
-        if completion == "strict":
-            bridge_mm = 10.0
+        # Tight honest distance trim: clean_strict allows honest open holes instead of ugly stretched blobs!
+        if completion in ("clean_strict", "strict"):
+            bridge_mm = 7.5 if n_views <= 5 else 6.0
+            dens_arr = np.asarray(densities)
+            if len(dens_arr) == len(o3d_mesh.vertices):
+                low_dens = dens_arr < float(np.percentile(dens_arr, 4.0))
+            else:
+                low_dens = np.zeros(len(o3d_mesh.vertices), dtype=bool)
         else:
-            bridge_mm = 20.0 if n_views <= 2 else (17.0 if n_views <= 4 else (14.0 if n_views <= 10 else 10.0))
+            bridge_mm = 16.0 if n_views <= 3 else (12.0 if n_views <= 10 else 9.0)
+            low_dens = np.zeros(len(o3d_mesh.vertices), dtype=bool)
         tree_obs = cKDTree(obs_pts)
         dists, _ = tree_obs.query(np.asarray(o3d_mesh.vertices), k=1, workers=-1)
-        o3d_mesh.remove_vertices_by_mask(dists > bridge_mm)
+        o3d_mesh.remove_vertices_by_mask((dists > bridge_mm) | low_dens)
         o3d_mesh.remove_unreferenced_vertices()
 
-    # Keep dominant connected components
+    # Keep dominant connected component(s) cleanly — drop stray fragments
     tc, cn, _ = o3d_mesh.cluster_connected_triangles()
     tc, cn = np.asarray(tc), np.asarray(cn)
     if len(cn) > 0:
         max_tris = int(np.max(cn))
-        keep_clusters = set(np.where(cn >= max(400, int(0.12 * max_tris)))[0].tolist())
+        thresh_ratio = 0.25 if isolate_target else 0.12
+        keep_clusters = set(np.where(cn >= max(500, int(thresh_ratio * max_tris)))[0].tolist())
         o3d_mesh.remove_triangles_by_mask(np.array([c not in keep_clusters for c in tc], dtype=bool))
         o3d_mesh.remove_unreferenced_vertices()
 
     o3d_mesh = o3d_mesh.filter_smooth_taubin(number_of_iterations=2)
+
+    # Auto-discover local DTU 49v proxy GT for Error Heatmap if scan matches
+    auto_gt = gt_ply
+    if auto_gt is None and meta.get("scan", "").startswith("scan"):
+        cand_gt = BASE_DIR / "data_dtu" / "ml_dataset" / "complete_ply" / f"{meta['scan']}_49v.ply"
+        if cand_gt.exists():
+            auto_gt = cand_gt
 
     glb_stats = _export_double_sided_glb(
         o3d_mesh,
@@ -772,12 +821,15 @@ def reconstruct_mesh_from_sparse(
         fallback_pts=obs_pts,
         fallback_cols=obs_cols,
         target_faces=target_faces,
+        gt_ply=auto_gt,
     )
     mesh_sec = round(time.time() - t0, 2)
 
     result = {
         **meta,
         "completion": completion,
+        "isolate_target": bool(isolate_target),
+        "isolation_stats": isolation_stats,
         "fused_points": int(len(obs_pts)),
         "inpainted_ratio_pct": round(100.0 * total_inpainted_px / max(total_observed_px + total_inpainted_px, 1), 2),
         "synthetic_support_points": int(synth_added),
@@ -794,14 +846,16 @@ def reconstruct_mesh_from_sparse(
 
 
 def main() -> None:
-    p = argparse.ArgumentParser(description="3-Stage Hole-Minimizing & Auto-Completion Meshing (2..N views)")
+    p = argparse.ArgumentParser(description="Clean-Geometry & Target-Isolated 3D Meshing (2..N views)")
     p.add_argument("--infer-dir", type=Path, required=True)
     p.add_argument("--dst-glb", type=Path, required=True)
-    p.add_argument("--completion", default="watertight", choices=["watertight", "balanced", "strict"])
+    p.add_argument("--completion", default="clean_strict", choices=["clean_strict", "strict", "balanced", "watertight"])
     p.add_argument("--poisson-depth", type=int, default=9)
     p.add_argument("--max-faces", type=int, default=60000)
     p.add_argument("--vis-dir", type=Path, default=None)
     p.add_argument("--save-ply", type=Path, default=None)
+    p.add_argument("--no-isolate", action="store_true", help="Disable 3D RANSAC table & DBSCAN clutter removal")
+    p.add_argument("--gt-ply", type=Path, default=None, help="Optional GT point cloud for 3D Error Heatmap GLB")
     args = p.parse_args()
 
     reconstruct_mesh_from_sparse(
@@ -812,6 +866,8 @@ def main() -> None:
         target_faces=args.max_faces,
         vis_dir=args.vis_dir,
         save_ply=args.save_ply,
+        isolate_target=(not args.no_isolate),
+        gt_ply=args.gt_ply,
     )
 
 

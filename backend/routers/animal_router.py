@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import re
 import time
 from pathlib import Path
 from typing import Any
@@ -180,7 +181,11 @@ async def complete_test_animal(
     individual_id: str = Form(...),
     partial_idx: int = Form(0),
 ):
-    ind_dir = ANIMAL_PROC_DIR / individual_id
+    if not re.match(r"^[A-Za-z0-9_\-]+$", individual_id):
+        return JSONResponse({"error": "individual_id không hợp lệ"}, status_code=400)
+    ind_dir = (ANIMAL_PROC_DIR / individual_id).resolve()
+    if not ind_dir.is_relative_to(ANIMAL_PROC_DIR.resolve()):
+        return JSONResponse({"error": "individual_id không hợp lệ"}, status_code=400)
     p_npz = ind_dir / f"partial_{partial_idx}.npz"
     gt_npz = ind_dir / "gt_voxel.npz"
     if not p_npz.exists():

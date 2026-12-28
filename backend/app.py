@@ -10,6 +10,7 @@ import csv
 import json
 import os
 import random
+import re
 import shutil
 import time
 import uuid
@@ -32,6 +33,7 @@ from core.config import (
     JOBS_DIR,
     LOGS_DIR,
     MVSNET_CKPT,
+    OUTPUTS_DIR,
     ensure_directories,
     get_subprocess_env,
 )
@@ -77,6 +79,18 @@ if EXPERIMENTS_DIR.exists():
 ANIMAL_PROC_DIR = DATASETS_DIR / "animals" / "processed"
 ANIMAL_PROC_DIR.mkdir(parents=True, exist_ok=True)
 app.mount("/animal_data", StaticFiles(directory=ANIMAL_PROC_DIR), name="animal_data")
+app.mount("/outputs", StaticFiles(directory=OUTPUTS_DIR), name="outputs")
+
+VALID_MVS_MODELS = ("casmvsnet_refined", "casmvsnet_ft", "casmvsnet", "patchmatch", "mvsnet")
+VALID_COMPLETIONS = ("clean_strict", "strict", "balanced", "watertight")
+_SAFE_TOKEN_RE = re.compile(r"^[A-Za-z0-9_\-]+$")
+
+
+def _safe_child(base: Path, name: str) -> Path | None:
+    if not name or not _SAFE_TOKEN_RE.match(name):
+        return None
+    p = (base / name).resolve()
+    return p if p.is_relative_to(base.resolve()) else None
 
 
 def _pick_fallback_file(model: str, views: int) -> Path | None:
@@ -240,7 +254,14 @@ def _select_dtu_preview_ids(scan_dir: Path, views: int, mode: str = "optimal", s
     return chosen
 
 
-async def _run_job_guarded(job_dir: Path, model: str, views: int, completion: str = "watertight") -> None:
+async def _run_job_guarded(
+    job_dir: Path,
+    model: str,
+    views: int,
+    completion: str = "clean_strict",
+    target_prompt: str = "",
+    isolate_target: bool = True,
+) -> None:
     job_id = job_dir.name
     t0 = time.time()
     env = get_subprocess_env()
@@ -250,7 +271,7 @@ async def _run_job_guarded(job_dir: Path, model: str, views: int, completion: st
             job_id,
             stage="running",
             progress=15,
-            message=f"Đã vào GPU, đang chạy COLMAP + {model} ({views} ảnh)...",
+            message=f"Đã vào GPU, đang chạy Target Isolation + COLMAP + {model} ({views} ảnh, {completion})...",
         )
         proc = await asyncio.create_subprocess_exec(
             "bash",
@@ -259,6 +280,8 @@ async def _run_job_guarded(job_dir: Path, model: str, views: int, completion: st
             model,
             str(views),
             completion,
+            target_prompt,
+            "1" if isolate_target else "0",
             cwd=str(BASE_DIR),
             env=env,
             stdout=asyncio.subprocess.PIPE,
@@ -275,7 +298,7 @@ async def _run_job_guarded(job_dir: Path, model: str, views: int, completion: st
 
 
 async def _run_dtu_scan_guarded(
-    job_dir: Path, scan: str, model: str, views: int, sampling: str, completion: str, image_ids: str
+    job_dir: Path, scan: str, model: str, views: int, sampling: str, completion: str, image_ids: str, isolate_target: bool = True
 ) -> None:
     job_id = job_dir.name
     t0 = time.time()
@@ -298,6 +321,7 @@ async def _run_dtu_scan_guarded(
             sampling,
             completion,
             image_ids,
+            "1" if isolate_target else "0",
             cwd=str(BASE_DIR),
             env=env,
             stdout=asyncio.subprocess.PIPE,
@@ -369,8 +393,8 @@ def list_scans():
 
 @app.get("/api/scans/{scan_name}/images")
 def scan_images(scan_name: str, views: int = 3, mode: str = "optimal"):
-    scan_dir = DTU_TEST_DIR / scan_name
-    valid_ids = _valid_scan_cam_ids(scan_dir)
+    scan_dir = _safe_child(DTU_TEST_DIR, scan_name)
+    valid_ids = _valid_scan_cam_ids(scan_dir) if scan_dir else []
     if not valid_ids:
         return {"scan": scan_name, "total_images": 0, "all_names": [], "selected_names": [], "selected_ids": []}
     all_names = [f"{cid:08d}.jpg" for cid in valid_ids]
@@ -412,21 +436,22 @@ async def inspect_uploaded_images(files: list[UploadFile] = File(...)):
 @app.post("/api/reconstruct_scan")
 async def reconstruct_scan(
     scan: str = Form(...),
-    model: str = Form("casmvsnet"),
+    model: str = Form("casmvsnet_refined"),
     views: int = Form(3),
     sampling: str = Form("optimal"),
-    completion: str = Form("watertight"),
+    completion: str = Form("clean_strict"),
     image_names: str = Form(""),
+    isolate_target: bool = Form(True),
 ):
-    scan_dir = DTU_TEST_DIR / scan
-    valid_ids = _valid_scan_cam_ids(scan_dir)
+    scan_dir = _safe_child(DTU_TEST_DIR, scan)
+    valid_ids = _valid_scan_cam_ids(scan_dir) if scan_dir else []
     if not valid_ids:
         return JSONResponse({"error": f"Không tìm thấy {scan}"}, status_code=404)
 
     views = max(2, min(int(views), len(valid_ids)))
-    model = model if model in ("mvsnet", "casmvsnet", "patchmatch") else "casmvsnet"
+    model = model if model in VALID_MVS_MODELS else "casmvsnet_refined"
     sampling = sampling if sampling in ("optimal", "uniform", "random", "custom") else "optimal"
-    completion = completion if completion in ("watertight", "balanced", "strict") else "watertight"
+    completion = completion if completion in VALID_COMPLETIONS else "clean_strict"
 
     parsed_ids = []
     if image_names.strip():
@@ -441,11 +466,11 @@ async def reconstruct_scan(
 
     job_id, job_dir = JOB_MANAGER.create_job(
         job_type="image",
-        title=f"{scan} [{model}] ({views}v · {sampling})",
-        params={"scan": scan, "model": model, "views": views, "sampling": sampling, "completion": completion},
+        title=f"{scan} [{model}] ({views}v · {completion})",
+        params={"scan": scan, "model": model, "views": views, "sampling": sampling, "completion": completion, "isolate_target": isolate_target},
     )
     asyncio.create_task(
-        _run_dtu_scan_guarded(job_dir, scan, model, views, sampling, completion, image_ids_str)
+        _run_dtu_scan_guarded(job_dir, scan, model, views, sampling, completion, image_ids_str, isolate_target)
     )
     return {"job_id": job_id, "status_url": f"/api/jobs/{job_id}", "views_clamped": views}
 
@@ -453,47 +478,50 @@ async def reconstruct_scan(
 @app.post("/api/reconstruct_compare")
 async def reconstruct_compare(
     scan: str = Form(...),
-    model_a: str = Form("casmvsnet"),
+    model_a: str = Form("casmvsnet_refined"),
     model_b: str = Form("patchmatch"),
     views: int = Form(3),
     sampling: str = Form("optimal"),
-    completion: str = Form("watertight"),
+    completion: str = Form("clean_strict"),
 ):
-    """Launch two MVS algorithms sequentially (GPU-locked) on the exact same scan & views for A/B comparison."""
-    scan_dir = DTU_TEST_DIR / scan
-    valid_ids = _valid_scan_cam_ids(scan_dir)
+    """Launch two MVS algorithms sequentially (GPU-locked) on the exact same scan & views for synced 3D comparison."""
+    scan_dir = _safe_child(DTU_TEST_DIR, scan)
+    valid_ids = _valid_scan_cam_ids(scan_dir) if scan_dir else []
     if not valid_ids:
         return JSONResponse({"error": f"Không tìm thấy {scan}"}, status_code=404)
     views = max(2, min(int(views), len(valid_ids)))
+    completion = completion if completion in VALID_COMPLETIONS else "clean_strict"
 
     jobs = {}
     for slot, mod in (("a", model_a), ("b", model_b)):
-        m = mod if mod in ("casmvsnet", "patchmatch", "mvsnet") else "casmvsnet"
+        m = mod if mod in VALID_MVS_MODELS else "casmvsnet_refined"
         jid, jdir = JOB_MANAGER.create_job(
             job_type="image",
             title=f"Compare {scan} [{m}] ({views}v)",
             params={"scan": scan, "model": m, "views": views, "sampling": sampling, "completion": completion},
         )
-        asyncio.create_task(_run_dtu_scan_guarded(jdir, scan, m, views, sampling, completion, ""))
+        asyncio.create_task(_run_dtu_scan_guarded(jdir, scan, m, views, sampling, completion, "", True))
         jobs[slot] = {"job_id": jid, "model": m, "status_url": f"/api/jobs/{jid}"}
     return {"scan": scan, "views": views, "jobs": jobs}
 
 
 @app.post("/api/reconstruct")
 async def reconstruct(
-    model: str = Form("casmvsnet"),
+    model: str = Form("casmvsnet_refined"),
     views: int = Form(5),
-    completion: str = Form("watertight"),
+    completion: str = Form("clean_strict"),
+    target_prompt: str = Form(""),
+    isolate_target: bool = Form(True),
     files: list[UploadFile] = File(...),
 ):
     views = max(2, min(int(views), 49))
-    model = model if model in ("mvsnet", "casmvsnet", "patchmatch") else "casmvsnet"
-    completion = completion if completion in ("watertight", "balanced", "strict") else "watertight"
+    model = model if model in VALID_MVS_MODELS else "casmvsnet_refined"
+    completion = completion if completion in VALID_COMPLETIONS else "clean_strict"
 
     job_id, job_dir = JOB_MANAGER.create_job(
         job_type="image",
-        title=f"Upload 3D [{model}] ({len(files)} ảnh)",
-        params={"model": model, "views": views, "completion": completion},
+        title=f"Upload 3D [{model}] ({target_prompt or 'auto target'}, {len(files)} ảnh)",
+        params={"model": model, "views": views, "completion": completion, "target_prompt": target_prompt, "isolate_target": isolate_target},
     )
     img_dir = job_dir / "images"
     img_dir.mkdir(parents=True, exist_ok=True)
@@ -529,24 +557,31 @@ async def reconstruct(
         job_id,
         image_quality=quality,
         warnings=quality.get("warnings", []),
-        message=f"Đã nhận {len(saved_paths)} ảnh (View Diversity {quality.get('view_diversity_score', 0)}/100), đang xếp hàng chờ GPU...",
+        message=f"Đã nhận {len(saved_paths)} ảnh (Diversity {quality.get('view_diversity_score', 0)}/100 · Target: {target_prompt or 'Auto Isolate'}), đang xếp hàng GPU...",
     )
-    asyncio.create_task(_run_job_guarded(job_dir, model, min(views, len(saved_paths)), completion))
+    asyncio.create_task(_run_job_guarded(job_dir, model, min(views, len(saved_paths)), completion, target_prompt, isolate_target))
     return {"job_id": job_id, "status_url": f"/api/jobs/{job_id}", "image_quality": quality}
 
 
 @app.get("/api/jobs/{job_id}")
 def get_job(job_id: str):
+    if not _safe_child(JOBS_DIR, job_id):
+        return JSONResponse({"stage": "not_found", "error": "Invalid job_id"}, status_code=400)
     return JOB_MANAGER.get_status(job_id)
 
 
 @app.get("/api/jobs/{job_id}/download/{fmt}")
 def download_job_asset(job_id: str, fmt: str):
+    jdir = _safe_child(JOBS_DIR, job_id)
+    if jdir is None:
+        return JSONResponse({"error": "Invalid job_id"}, status_code=400)
     fmt_map = {
         "glb": ("result.glb", "model/gltf-binary"),
         "provenance": ("result_provenance.glb", "model/gltf-binary"),
+        "error_heatmap": ("result_error_heatmap.glb", "model/gltf-binary"),
         "pcd": ("result_pcd.glb", "model/gltf-binary"),
         "before": ("before_partial.glb", "model/gltf-binary"),
+        "cameras": ("cameras_3d.json", "application/json"),
         "obj": ("result.obj", "text/plain"),
         "ply": ("result.ply", "application/octet-stream"),
         "fused_ply": ("fused.ply", "application/octet-stream"),
@@ -554,7 +589,7 @@ def download_job_asset(job_id: str, fmt: str):
     if fmt not in fmt_map:
         return JSONResponse({"error": f"Unsupported format {fmt}"}, status_code=400)
     fname, mime = fmt_map[fmt]
-    fp = JOBS_DIR / job_id / fname
+    fp = jdir / fname
     if not fp.exists():
         return JSONResponse({"error": f"File {fname} chưa tồn tại cho job {job_id}"}, status_code=404)
     return FileResponse(fp, media_type=mime, filename=f"cv11_{job_id}_{fname}")

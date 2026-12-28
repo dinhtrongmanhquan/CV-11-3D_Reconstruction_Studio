@@ -149,8 +149,8 @@ def _apply_object_masks_to_inference(
 def reconstruct_selected_object_from_video(
     session_dir: Path,
     job_dir: Path,
-    model: str = "casmvsnet",
-    completion: str = "watertight",
+    model: str = "casmvsnet_refined",
+    completion: str = "clean_strict",
 ) -> dict[str, Any]:
     """
     Execute Stage 7 of Video-to-3D: take selected frames + masks + camera motion report from
@@ -239,13 +239,15 @@ def reconstruct_selected_object_from_video(
                 cas_py, str(BASE_DIR / "pipelines" / "dtu_mvs" / "algorithms" / "mvsnet_infer.py"),
                 "--scan-dir", str(scan_dir), "--out-dir", str(infer_dir),
                 "--vis-dir", str(vis_dir), "--ckpt", str(MVSNET_CKPT),
-                "--views", str(n_reg), "--mode", "optimal", "--max-w", "512", "--max-h", "384",
+                "--views", str(n_reg), "--mode", "optimal", "--max-w", "384", "--max-h", "288",
             ]
         else:
+            ft_ckpt = BASE_DIR / "checkpoints" / "casmvsnet_iterative_best.ckpt"
+            use_ckpt = ft_ckpt if (model in ("casmvsnet_ft", "casmvsnet_refined") and ft_ckpt.exists()) else CASMVS_CKPT
             mvs_cmd = [
                 cas_py, str(BASE_DIR / "backend" / "mvs_infer_sparse.py"),
                 "--scan-dir", str(scan_dir), "--out-dir", str(infer_dir),
-                "--vis-dir", str(vis_dir), "--ckpt", str(CASMVS_CKPT),
+                "--vis-dir", str(vis_dir), "--ckpt", str(use_ckpt),
                 "--views", str(n_reg), "--mode", "optimal", "--max-w", "640", "--max-h", "480",
             ]
 
@@ -293,8 +295,8 @@ def main() -> None:
     p = argparse.ArgumentParser(description="CV-11 Video-to-3D Bridge CLI")
     p.add_argument("--session-dir", type=Path, required=True)
     p.add_argument("--job-dir", type=Path, required=True)
-    p.add_argument("--model", default="casmvsnet", choices=["casmvsnet", "patchmatch", "mvsnet"])
-    p.add_argument("--completion", default="watertight", choices=["watertight", "balanced", "strict"])
+    p.add_argument("--model", default="casmvsnet_refined", choices=["casmvsnet_refined", "casmvsnet_ft", "casmvsnet", "patchmatch", "mvsnet"])
+    p.add_argument("--completion", default="clean_strict", choices=["clean_strict", "strict", "balanced", "watertight"])
     args = p.parse_args()
     out = reconstruct_selected_object_from_video(args.session_dir, args.job_dir, args.model, args.completion)
     print("VIDEO_TO_3D_OK:", json.dumps({k: v for k, v in out.items() if k != "metrics"}, ensure_ascii=False))

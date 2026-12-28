@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import re
 import time
 import uuid
 from pathlib import Path
@@ -30,8 +31,14 @@ CLI_SCRIPT = BASE_DIR / "pipelines" / "video" / "video_session_cli.py"
 VID3D_SCRIPT = BASE_DIR / "pipelines" / "video" / "video_to_3d.py"
 
 
+_SAFE_ID = re.compile(r"^[A-Za-z0-9_\-]+$")
+
+
 def _session_dir(session_id: str) -> Path:
-    return JOBS_DIR / session_id
+    if not session_id or not _SAFE_ID.match(session_id):
+        return JOBS_DIR / "__invalid_session__"
+    p = (JOBS_DIR / session_id).resolve()
+    return p if p.is_relative_to(JOBS_DIR.resolve()) else (JOBS_DIR / "__invalid_session__")
 
 
 def _load_session_summary(session_id: str) -> dict[str, Any]:
@@ -301,14 +308,14 @@ async def _run_video_3d_bg(session_dir: Path, job_id: str, job_dir: Path, model:
 @router.post("/{session_id}/reconstruct")
 async def reconstruct_video_object(
     session_id: str,
-    model: str = Form("casmvsnet"),
-    completion: str = Form("watertight"),
+    model: str = Form("casmvsnet_refined"),
+    completion: str = Form("clean_strict"),
 ):
     sdir = _session_dir(session_id)
     if not (sdir / "selected_frames.json").exists():
         return JSONResponse({"error": "Vui lòng chọn vật thể & chạy Tracking/Smart Frames trước"}, status_code=400)
-    model = model if model in ("casmvsnet", "patchmatch", "mvsnet") else "casmvsnet"
-    completion = completion if completion in ("watertight", "balanced", "strict") else "watertight"
+    model = model if model in ("casmvsnet_refined", "casmvsnet_ft", "casmvsnet", "patchmatch", "mvsnet") else "casmvsnet_refined"
+    completion = completion if completion in ("clean_strict", "strict", "balanced", "watertight") else "clean_strict"
 
     sel = json.loads((sdir / "selection.json").read_text(encoding="utf-8")) if (sdir / "selection.json").exists() else {}
     job_id, job_dir = JOB_MANAGER.create_job(

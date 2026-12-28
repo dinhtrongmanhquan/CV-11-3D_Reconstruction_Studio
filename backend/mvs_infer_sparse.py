@@ -45,8 +45,8 @@ def read_cam_file(filename: Path, ndepths: int = 192, interval_scale: float = 1.
     parts = lines[11].split()
     depth_min = float(parts[0])
     depth_interval = float(parts[1])
-    if len(parts) >= 3:
-        num_depth = int(float(parts[2]))
+    num_depth = int(float(parts[2])) if len(parts) >= 3 else 192
+    if num_depth != ndepths:
         depth_max = depth_min + num_depth * depth_interval
         depth_interval = (depth_max - depth_min) / ndepths
     depth_interval *= interval_scale

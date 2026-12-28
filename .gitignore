@@ -5,6 +5,7 @@ datasets/animals/processed/
 checkpoints/
 models/
 jobs/
+logs/
 outputs/
 _cache/
 __pycache__/

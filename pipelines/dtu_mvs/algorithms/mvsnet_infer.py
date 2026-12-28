@@ -42,7 +42,7 @@ def run_mvsnet_classic_inference(
     max_h: int = 384,
     max_src_per_pass: int = 4,
     ndepths: int = 64,
-    interval_scale: float = 1.06,
+    interval_scale: float = 1.0,
     vis_dir: Path | None = None,
     seed: int = 42,
 ) -> dict:
@@ -107,8 +107,8 @@ def run_mvsnet_classic_inference(
             projs_t = torch.from_numpy(np.stack(projs_q, axis=0)[None]).to(device)
             dvals_t = torch.from_numpy(depth_vals[None]).to(device)
 
-            with torch.amp.autocast("cuda", enabled=torch.cuda.is_available()):
-                out = model(imgs_t, projs_t, dvals_t)
+            # Pure FP32 cost volume (matches training — avoids FP16 variance underflow/NaN, only ~0.76 GB VRAM)
+            out = model(imgs_t, projs_t, dvals_t)
 
             depth_est = out["depth"][0].detach().float().cpu().numpy().astype(np.float32)
             prob_est = out["photometric_confidence"][0].detach().float().cpu().numpy().astype(np.float32)
