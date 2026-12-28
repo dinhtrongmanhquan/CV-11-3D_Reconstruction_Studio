@@ -19,8 +19,15 @@ from __future__ import annotations
 import argparse
 import json
 import struct
+import sys
 import time
 from pathlib import Path
+
+BASE_DIR = Path(__file__).resolve().parent.parent
+if str(BASE_DIR) not in sys.path:
+    sys.path.insert(0, str(BASE_DIR))
+
+from pipelines.dtu_mvs.export_3d import export_bundle  # noqa: E402
 
 import numpy as np
 import open3d as o3d
@@ -516,16 +523,34 @@ def _export_double_sided_glb(
     _, counts = np.unique(edges, axis=0, return_counts=True)
     boundary_edges = int(np.sum(counts == 1))
 
-    glb_bytes = _patch_glb_double_sided_matte(tm.export(file_type="glb", include_normals=True))
-    dst_glb.parent.mkdir(parents=True, exist_ok=True)
-    dst_glb.write_bytes(glb_bytes)
+    # Transform real observed points into the exact same normalized mesh space for strict 3-zone provenance!
+    obs_norm = None
+    if fallback_pts is not None and len(fallback_pts) > 0:
+        obs_norm = ((fallback_pts @ R_upright.T) - center) * (2.0 / diag)
+
+    bundle = export_bundle(
+        mesh=tm,
+        out_dir=dst_glb.parent,
+        prefix=dst_glb.stem,
+        observed_points_norm=obs_norm,
+        observed_radius=0.045,
+        uncertain_radius=0.14,
+    )
 
     return {
         "vertices": int(len(tm.vertices)),
         "faces": int(len(tm.faces)),
         "boundary_edges": boundary_edges,
         "watertight": bool(tm.is_watertight),
-        "size_mb": round(dst_glb.stat().st_size / (1024 * 1024), 2),
+        "size_mb": bundle["size_mb"],
+        "provenance": bundle["provenance"],
+        "export_files": {
+            "glb": Path(bundle["glb"]).name,
+            "provenance_glb": Path(bundle["provenance_glb"]).name,
+            "pcd_glb": Path(bundle["pcd_glb"]).name,
+            "obj": Path(bundle["obj"]).name,
+            "ply": Path(bundle["ply"]).name,
+        },
     }
 
 

@@ -1,0 +1,116 @@
+{
+  "updated_at": "2026-12-28 18:16:50",
+  "anti_leakage_policy": "Strict scene-level (DTU) and individual-level (Animal) split enforcement. Held-out test entities are never used in training.",
+  "datasets": {
+    "dtu_test_22": {
+      "name": "DTU MVS Evaluation Set (22 scenes)",
+      "branch": "dtu_mvs",
+      "status": "local_ready",
+      "local_path": "/mnt/d/học/thigiacmaytinh/cv11_solo/data_dtu/dtu_test",
+      "source": "Aanæs et al., IJCV 2016 (DTU Robot Image Data Sets)",
+      "license": "Academic / Research Use",
+      "object_type": "Rigid tabletop scenes & architectural miniatures",
+      "camera_calibration": "Known 4x4 extrinsics + 3x3 intrinsics + pair.txt (49 views/scene)",
+      "ground_truth_status": "49-view CasMVSNet teacher proxy locally (DTU-Local-49v-Proxy); Official DTU Laser STL + ObsMask NOT bundled locally",
+      "splits": {
+        "local_train_scenes": [
+          "scan1",
+          "scan4",
+          "scan10",
+          "scan11",
+          "scan12",
+          "scan13",
+          "scan15",
+          "scan23",
+          "scan29",
+          "scan32",
+          "scan33",
+          "scan34",
+          "scan49",
+          "scan62",
+          "scan75",
+          "scan110",
+          "scan118"
+        ],
+        "local_val_scenes": [
+          "scan48",
+          "scan77"
+        ],
+        "held_out_test_scenes": [
+          "scan9",
+          "scan24",
+          "scan114"
+        ]
+      },
+      "total_scenes": 22,
+      "ml_cache_present": true
+    },
+    "cv11_animal3d_synth_v1": {
+      "name": "CV11-Animal3D-Synth-v1 (Multi-Species Articulated 3D Animals)",
+      "branch": "animal_completion",
+      "status": "local_ready",
+      "local_path": "/mnt/d/học/thigiacmaytinh/cv11_solo/datasets/animals",
+      "source": "Locally synthesized articulated 3D quadruped & wildlife meshes + multi-view partial occlusion scans",
+      "license": "CC0-1.0 / Open Academic (Generated Locally for CV-11)",
+      "object_type": "3D Animals (6 species: dog, cat, horse, deer, bear, elephant — 6 distinct individuals each = 36 individuals)",
+      "camera_calibration": "Exact virtual pinhole intrinsics & multi-angle extrinsics + partial occluded point clouds",
+      "ground_truth_status": "Exact Watertight 3D GT Mesh + 64^3 Occupancy Voxels + Dense Surface Point Cloud",
+      "splits": {
+        "train": [
+          "dog_01",
+          "dog_02",
+          "dog_03",
+          "dog_04",
+          "cat_01",
+          "cat_02",
+          "cat_03",
+          "cat_04",
+          "horse_01",
+          "horse_02",
+          "horse_03",
+          "horse_04",
+          "deer_01",
+          "deer_02",
+          "deer_03",
+          "deer_04",
+          "bear_01",
+          "bear_02",
+          "bear_03",
+          "bear_04",
+          "elephant_01",
+          "elephant_02",
+          "elephant_03",
+          "elephant_04"
+        ],
+        "val": [
+          "dog_05",
+          "cat_05",
+          "horse_05",
+          "deer_05",
+          "bear_05",
+          "elephant_05"
+        ],
+        "test": [
+          "dog_06",
+          "cat_06",
+          "horse_06",
+          "deer_06",
+          "bear_06",
+          "elephant_06"
+        ]
+      },
+      "split_unit": "individual_id (ZERO frames or views of any test individual appear in train/val)"
+    },
+    "external_animal_references": {
+      "name": "External Animal 3D Benchmark Audit (SMAL / Animal3D / DOVE)",
+      "branch": "animal_completion",
+      "status": "audited_external",
+      "license_audit": {
+        "SMAL": "Requires manual academic registration at smal.is.tue.mpg.de (non-redistributable)",
+        "Animal3D": "Academic research license (Xu et al., ICCV 2023); requires SMAL mesh download separately",
+        "DOVE": "BSD-3 / Research (Wu et al., 3DV 2022); primarily birds from YouTube monocular clips without laser 3D GT"
+      },
+      "note": "Documented per DATASET_POLICY.md; local pipeline uses CC0 CV11-Animal3D-Synth-v1 for reproducible exact-GT benchmarking and supports optional drop-in SMAL/Animal3D adapters."
+    }
+  }
+}

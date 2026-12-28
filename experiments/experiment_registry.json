@@ -1,0 +1,325 @@
+[
+  {
+    "exp_id": "animal_completion_train_20261228_182112_c5d0",
+    "timestamp": "2026-12-28 18:21:12",
+    "branch": "animal_completion_train",
+    "model": "AnimalResUNet3D-ch20",
+    "code_commit": "345f858",
+    "checkpoint": "/mnt/d/học/thigiacmaytinh/cv11_solo/models/animals/animal_completion3d.ckpt",
+    "dataset": "CV11-Animal3D-Synth-v1",
+    "split": "train=24ind,val=6ind (held_out_test=6ind)",
+    "config": {
+      "epochs": 24,
+      "lr": 0.0015,
+      "resolution": 64,
+      "base_ch": 20,
+      "amp_fp16": true
+    },
+    "seed": 42,
+    "gpu": "NVIDIA GeForce RTX 3050 Laptop GPU",
+    "vram_peak_gb": 0.42,
+    "runtime_sec": 255.5,
+    "metrics": {
+      "best_val_iou": 0.9134,
+      "final_val_missing_recall": 0.9217
+    },
+    "notes": "Bilateral-aware 3D ResUNet trained with zero individual leakage",
+    "error": null
+  },
+  {
+    "exp_id": "animal_completion_eval_20261228_182202_40c5",
+    "timestamp": "2026-12-28 18:22:02",
+    "branch": "animal_completion_eval",
+    "model": "geometric_baseline",
+    "code_commit": "345f858",
+    "checkpoint": "none",
+    "dataset": "CV11-Animal3D-Synth-v1",
+    "split": "held_out_test=['bear_06', 'cat_06', 'deer_06', 'dog_06', 'elephant_06', 'horse_06'] (12 partial scans)",
+    "config": {},
+    "seed": 42,
+    "gpu": "NVIDIA GeForce RTX 3050 Laptop GPU",
+    "vram_peak_gb": 0.0,
+    "runtime_sec": 4.81,
+    "metrics": {
+      "chamfer_dist": 0.02883,
+      "f_score": 0.7839,
+      "iou_3d": 0.1702,
+      "point_to_surface_dist": 0.00578,
+      "missing_region_acc": 0.0455,
+      "observed_preservation": 1.0
+    },
+    "notes": "Strict per-individual held-out test evaluation across all 6 required metrics",
+    "error": null
+  },
+  {
+    "exp_id": "animal_completion_eval_20261228_182202_3b9f",
+    "timestamp": "2026-12-28 18:22:02",
+    "branch": "animal_completion_eval",
+    "model": "AnimalResUNet3D",
+    "code_commit": "345f858",
+    "checkpoint": "/mnt/d/học/thigiacmaytinh/cv11_solo/models/animals/animal_completion3d.ckpt",
+    "dataset": "CV11-Animal3D-Synth-v1",
+    "split": "held_out_test=['bear_06', 'cat_06', 'deer_06', 'dog_06', 'elephant_06', 'horse_06'] (12 partial scans)",
+    "config": {},
+    "seed": 42,
+    "gpu": "NVIDIA GeForce RTX 3050 Laptop GPU",
+    "vram_peak_gb": 0.2,
+    "runtime_sec": 4.95,
+    "metrics": {
+      "chamfer_dist": 0.00717,
+      "f_score": 0.9826,
+      "iou_3d": 0.9009,
+      "point_to_surface_dist": 0.00515,
+      "missing_region_acc": 0.9164,
+      "observed_preservation": 1.0
+    },
+    "notes": "Strict per-individual held-out test evaluation across all 6 required metrics",
+    "error": null
+  },
+  {
+    "exp_id": "dtu_mvs_benchmark_20261228_183816_ea66",
+    "timestamp": "2026-12-28 18:38:16",
+    "branch": "dtu_mvs_benchmark",
+    "model": "casmvsnet",
+    "code_commit": "345f858",
+    "checkpoint": "/mnt/d/học/thigiacmaytinh/cv11_solo/checkpoints/casmvsnet_dtu.ckpt",
+    "dataset": "DTU-Local-49v-Proxy",
+    "split": "held_out_test=['scan9', 'scan24', 'scan114']",
+    "config": {
+      "views": [
+        2,
+        3,
+        5
+      ],
+      "sampling": [
+        "optimal",
+        "random"
+      ]
+    },
+    "seed": 42,
+    "gpu": "NVIDIA GeForce RTX 3050 Laptop GPU",
+    "vram_peak_gb": 1.98,
+    "runtime_sec": 21.49,
+    "metrics": {
+      "3v_accuracy_mm": 0.6388,
+      "3v_completeness_mm": 2.7885,
+      "3v_overall_mm": 1.7136,
+      "5v_overall_mm": 1.5972
+    },
+    "notes": "Measured against 49-view dense teacher proxy on held-out test scenes (not official laser STL)",
+    "error": null
+  },
+  {
+    "exp_id": "dtu_mvs_benchmark_20261228_183817_b0a1",
+    "timestamp": "2026-12-28 18:38:17",
+    "branch": "dtu_mvs_benchmark",
+    "model": "patchmatch",
+    "code_commit": "345f858",
+    "checkpoint": "zero_shot_patchmatch",
+    "dataset": "DTU-Local-49v-Proxy",
+    "split": "held_out_test=['scan9', 'scan24', 'scan114']",
+    "config": {
+      "views": [
+        2,
+        3,
+        5
+      ],
+      "sampling": [
+        "optimal",
+        "random"
+      ]
+    },
+    "seed": 42,
+    "gpu": "NVIDIA GeForce RTX 3050 Laptop GPU",
+    "vram_peak_gb": 0.46,
+    "runtime_sec": 14.17,
+    "metrics": {
+      "3v_accuracy_mm": 0.7414,
+      "3v_completeness_mm": 4.6188,
+      "3v_overall_mm": 2.6801,
+      "5v_overall_mm": 1.9302
+    },
+    "notes": "Measured against 49-view dense teacher proxy on held-out test scenes (not official laser STL)",
+    "error": null
+  },
+  {
+    "exp_id": "dtu_mvs_train_20261228_184340_474d",
+    "timestamp": "2026-12-28 18:43:40",
+    "branch": "dtu_mvs_train",
+    "model": "MVSNetClassic-64D",
+    "code_commit": "345f858",
+    "checkpoint": "/mnt/d/học/thigiacmaytinh/cv11_solo/checkpoints/mvsnet_sparse_finetuned.ckpt",
+    "dataset": "DTU-Local-49v-Proxy",
+    "split": "train=7scans,val=1scan (strictly excludes held-out scan9/24/114)",
+    "config": {
+      "epochs": 5,
+      "lr": 0.0008,
+      "views_curriculum": [
+        2,
+        3,
+        5
+      ],
+      "resolution": "512x384",
+      "amp_fp16": true
+    },
+    "seed": 42,
+    "gpu": "NVIDIA GeForce RTX 3050 Laptop GPU",
+    "vram_peak_gb": 0.76,
+    "runtime_sec": 193.1,
+    "metrics": {
+      "best_val_mae_mm": 13.499,
+      "final_train_mae_mm": 10.035
+    },
+    "notes": "Trained with sparse 2/3/5-view curriculum strictly excluding held-out DTU test scans",
+    "error": null
+  },
+  {
+    "exp_id": "dtu_mvs_benchmark_20261228_185045_1e8a",
+    "timestamp": "2026-12-28 18:50:45",
+    "branch": "dtu_mvs_benchmark",
+    "model": "casmvsnet",
+    "code_commit": "345f858",
+    "checkpoint": "/mnt/d/học/thigiacmaytinh/cv11_solo/checkpoints/casmvsnet_dtu.ckpt",
+    "dataset": "DTU-Local-49v-Proxy",
+    "split": "held_out_test=['scan9', 'scan24', 'scan114']",
+    "config": {
+      "views": [
+        2,
+        3,
+        5
+      ],
+      "sampling": [
+        "optimal",
+        "random"
+      ]
+    },
+    "seed": 42,
+    "gpu": "NVIDIA GeForce RTX 3050 Laptop GPU",
+    "vram_peak_gb": 1.98,
+    "runtime_sec": 21.49,
+    "metrics": {
+      "3v_accuracy_mm": 0.6388,
+      "3v_completeness_mm": 2.7885,
+      "3v_overall_mm": 1.7136,
+      "5v_overall_mm": 1.5972
+    },
+    "notes": "Measured against 49-view dense teacher proxy on held-out test scenes (not official laser STL)",
+    "error": null
+  },
+  {
+    "exp_id": "dtu_mvs_benchmark_20261228_185046_8f0b",
+    "timestamp": "2026-12-28 18:50:46",
+    "branch": "dtu_mvs_benchmark",
+    "model": "patchmatch",
+    "code_commit": "345f858",
+    "checkpoint": "zero_shot_patchmatch",
+    "dataset": "DTU-Local-49v-Proxy",
+    "split": "held_out_test=['scan9', 'scan24', 'scan114']",
+    "config": {
+      "views": [
+        2,
+        3,
+        5
+      ],
+      "sampling": [
+        "optimal",
+        "random"
+      ]
+    },
+    "seed": 42,
+    "gpu": "NVIDIA GeForce RTX 3050 Laptop GPU",
+    "vram_peak_gb": 0.46,
+    "runtime_sec": 14.17,
+    "metrics": {
+      "3v_accuracy_mm": 0.7414,
+      "3v_completeness_mm": 4.6188,
+      "3v_overall_mm": 2.6801,
+      "5v_overall_mm": 1.9302
+    },
+    "notes": "Measured against 49-view dense teacher proxy on held-out test scenes (not official laser STL)",
+    "error": null
+  },
+  {
+    "exp_id": "dtu_mvs_benchmark_20261228_185046_4b22",
+    "timestamp": "2026-12-28 18:50:46",
+    "branch": "dtu_mvs_benchmark",
+    "model": "mvsnet",
+    "code_commit": "345f858",
+    "checkpoint": "/mnt/d/học/thigiacmaytinh/cv11_solo/checkpoints/mvsnet_sparse_finetuned.ckpt",
+    "dataset": "DTU-Local-49v-Proxy",
+    "split": "held_out_test=['scan9', 'scan24', 'scan114']",
+    "config": {
+      "views": [
+        2,
+        3,
+        5
+      ],
+      "sampling": [
+        "optimal",
+        "random"
+      ]
+    },
+    "seed": 42,
+    "gpu": "NVIDIA GeForce RTX 3050 Laptop GPU",
+    "vram_peak_gb": 0.73,
+    "runtime_sec": 15.45,
+    "metrics": {
+      "3v_accuracy_mm": 8.9645,
+      "3v_completeness_mm": 11.7251,
+      "3v_overall_mm": 10.3448,
+      "5v_overall_mm": 12.2918
+    },
+    "notes": "Measured against 49-view dense teacher proxy on held-out test scenes (not official laser STL)",
+    "error": null
+  },
+  {
+    "exp_id": "animal_completion_eval_20261228_185054_c948",
+    "timestamp": "2026-12-28 18:50:54",
+    "branch": "animal_completion_eval",
+    "model": "geometric_baseline",
+    "code_commit": "345f858",
+    "checkpoint": "none",
+    "dataset": "CV11-Animal3D-Synth-v1",
+    "split": "held_out_test=['bear_06', 'cat_06', 'deer_06', 'dog_06', 'elephant_06', 'horse_06'] (12 partial scans)",
+    "config": {},
+    "seed": 42,
+    "gpu": "NVIDIA GeForce RTX 3050 Laptop GPU",
+    "vram_peak_gb": 0.0,
+    "runtime_sec": 4.58,
+    "metrics": {
+      "chamfer_dist": 0.02883,
+      "f_score": 0.7839,
+      "iou_3d": 0.1702,
+      "point_to_surface_dist": 0.00578,
+      "missing_region_acc": 0.0455,
+      "observed_preservation": 1.0
+    },
+    "notes": "Strict per-individual held-out test evaluation across all 6 required metrics",
+    "error": null
+  },
+  {
+    "exp_id": "animal_completion_eval_20261228_185054_f45c",
+    "timestamp": "2026-12-28 18:50:54",
+    "branch": "animal_completion_eval",
+    "model": "AnimalResUNet3D",
+    "code_commit": "345f858",
+    "checkpoint": "/mnt/d/học/thigiacmaytinh/cv11_solo/models/animals/animal_completion3d.ckpt",
+    "dataset": "CV11-Animal3D-Synth-v1",
+    "split": "held_out_test=['bear_06', 'cat_06', 'deer_06', 'dog_06', 'elephant_06', 'horse_06'] (12 partial scans)",
+    "config": {},
+    "seed": 42,
+    "gpu": "NVIDIA GeForce RTX 3050 Laptop GPU",
+    "vram_peak_gb": 0.2,
+    "runtime_sec": 4.71,
+    "metrics": {
+      "chamfer_dist": 0.00717,
+      "f_score": 0.9826,
+      "iou_3d": 0.9009,
+      "point_to_surface_dist": 0.00515,
+      "missing_region_acc": 0.9164,
+      "observed_preservation": 1.0
+    },
+    "notes": "Strict per-individual held-out test evaluation across all 6 required metrics",
+    "error": null
+  }
+]

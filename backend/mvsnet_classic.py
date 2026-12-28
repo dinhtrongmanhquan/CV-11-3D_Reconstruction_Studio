@@ -153,18 +153,20 @@ class MVSNetClassic(nn.Module):
         ref_feat, src_feats = feats[0], feats[1:]
         ref_proj, src_projs = projs[0], projs[1:]
 
-        ref_vol = ref_feat.unsqueeze(2).repeat(1, 1, depth_values.shape[1], 1, 1)
-        vol_sum = ref_vol
-        vol_sq_sum = ref_vol ** 2
-        for sf, sp in zip(src_feats, src_projs):
-            wvol = homo_warp(sf, sp, ref_proj, depth_values)
-            vol_sum = vol_sum + wvol
-            vol_sq_sum = vol_sq_sum + wvol ** 2
+        with torch.amp.autocast("cuda", enabled=False):
+            ref_feat32 = ref_feat.float()
+            ref_vol = ref_feat32.unsqueeze(2).repeat(1, 1, depth_values.shape[1], 1, 1)
+            vol_sum = ref_vol
+            vol_sq_sum = ref_vol * ref_vol
+            for sf, sp in zip(src_feats, src_projs):
+                wvol = homo_warp(sf.float(), sp.float(), ref_proj.float(), depth_values.float())
+                vol_sum = vol_sum + wvol
+                vol_sq_sum = vol_sq_sum + wvol * wvol
 
-        cost_vol = vol_sq_sum / v - (vol_sum / v) ** 2
-        prob_vol = F.softmax(self.cost_reg(cost_vol), dim=1)  # [B, D, H/4, W/4]
-
-        depth_q = torch.sum(prob_vol * depth_values[:, :, None, None], dim=1)  # [B, H/4, W/4]
+            cost_vol = (vol_sq_sum / v - (vol_sum / v) ** 2).clamp(0.0, 1e4)
+            prob_logits = self.cost_reg(cost_vol)
+            prob_vol = F.softmax(prob_logits.float(), dim=1)  # [B, D, H/4, W/4]
+            depth_q = torch.sum(prob_vol * depth_values.float()[:, :, None, None], dim=1)  # [B, H/4, W/4]
 
         # Classic MVSNet photometric confidence: sum of 4 adjacent depth probabilities around argmax
         with torch.no_grad():

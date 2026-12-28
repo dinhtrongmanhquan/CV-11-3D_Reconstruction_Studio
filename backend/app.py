@@ -1,3 +1,10 @@
+"""
+CV-11 Unified FastAPI Application (Image MVS + Video-to-3D + Animal Shape Completion + Studio).
+100% backwards-compatible with all original CV-11 DTU endpoints while exposing modular routers.
+"""
+
+from __future__ import annotations
+
 import asyncio
 import csv
 import json
@@ -14,18 +21,32 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
-BASE_DIR = Path(__file__).resolve().parent.parent
-JOBS_DIR = BASE_DIR / "jobs"
-FALLBACK_DIR = BASE_DIR / "fallback_dtu"
-FRONTEND_DIR = BASE_DIR / "frontend"
-LOGS_DIR = BASE_DIR / "logs"
-DTU_TEST_DIR = BASE_DIR / "data_dtu" / "dtu_test"
+from core.config import (
+    BASE_DIR,
+    CASMVS_CKPT,
+    DATASETS_DIR,
+    DTU_TEST_DIR,
+    EXPERIMENTS_DIR,
+    FALLBACK_DIR,
+    FRONTEND_DIR,
+    JOBS_DIR,
+    LOGS_DIR,
+    MVSNET_CKPT,
+    ensure_directories,
+    get_subprocess_env,
+)
+from core.gpu_scheduler import GPU_SCHEDULER
+from core.job_manager import JOB_MANAGER
+from pipelines.dtu_mvs.image_quality import inspect_image_set
+from backend.routers.animal_router import router as animal_router
+from backend.routers.system_router import router as system_router
+from backend.routers.video_router import router as video_router
+
+ensure_directories()
+
 LOG_CSV = LOGS_DIR / "jobs_history.csv"
 RUN_SCRIPT = BASE_DIR / "backend" / "run_cv11_job.sh"
 RUN_DTU_SCRIPT = BASE_DIR / "backend" / "run_dtu_scan.sh"
-
-for d in (JOBS_DIR, FALLBACK_DIR, FRONTEND_DIR, LOGS_DIR):
-    d.mkdir(parents=True, exist_ok=True)
 
 if not LOG_CSV.exists():
     with LOG_CSV.open("w", newline="", encoding="utf-8") as f:
@@ -33,7 +54,7 @@ if not LOG_CSV.exists():
             ["timestamp", "job_id", "model", "views", "stage", "fallback", "elapsed_sec"]
         )
 
-app = FastAPI(title="CV-11 Sparse-to-Dense 3D Reconstruction API")
+app = FastAPI(title="CV-11 Multi-Modal 3D Reconstruction & AI Shape Completion Platform")
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["*"],
@@ -41,12 +62,21 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-GPU_LOCK = asyncio.Lock()
+# Register modular routers
+app.include_router(system_router)
+app.include_router(video_router)
+app.include_router(animal_router)
 
+# Static mounts (preserving all original paths + adding charts & animal previews)
 app.mount("/jobs", StaticFiles(directory=JOBS_DIR), name="jobs")
 app.mount("/fallback", StaticFiles(directory=FALLBACK_DIR), name="fallback")
 if DTU_TEST_DIR.exists():
     app.mount("/dtu_data", StaticFiles(directory=DTU_TEST_DIR), name="dtu_data")
+if EXPERIMENTS_DIR.exists():
+    app.mount("/experiments", StaticFiles(directory=EXPERIMENTS_DIR), name="experiments")
+ANIMAL_PROC_DIR = DATASETS_DIR / "animals" / "processed"
+ANIMAL_PROC_DIR.mkdir(parents=True, exist_ok=True)
+app.mount("/animal_data", StaticFiles(directory=ANIMAL_PROC_DIR), name="animal_data")
 
 
 def _pick_fallback_file(model: str, views: int) -> Path | None:
@@ -62,12 +92,6 @@ def _pick_fallback_file(model: str, views: int) -> Path | None:
             return path
     any_glb = sorted(FALLBACK_DIR.glob("*.glb"))
     return any_glb[0] if any_glb else None
-
-
-def _write_status(status_file: Path, payload: dict) -> None:
-    status_file.write_text(
-        json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8"
-    )
 
 
 def _append_history(
@@ -114,7 +138,6 @@ def _valid_scan_cam_ids(scan_dir: Path) -> list[int]:
 
 
 def _select_dtu_preview_ids(scan_dir: Path, views: int, mode: str = "optimal", seed: int = 42) -> list[int]:
-    """Mirror mvs_infer_sparse.py selector for 2 .. N views (cached in RAM for instant slider response)."""
     all_ids = _valid_scan_cam_ids(scan_dir)
     if not all_ids:
         return []
@@ -217,20 +240,17 @@ def _select_dtu_preview_ids(scan_dir: Path, views: int, mode: str = "optimal", s
     return chosen
 
 
-async def _run_job_guarded(job_dir: Path, model: str, views: int) -> None:
+async def _run_job_guarded(job_dir: Path, model: str, views: int, completion: str = "watertight") -> None:
     job_id = job_dir.name
-    status_file = job_dir / "status.json"
     t0 = time.time()
+    env = get_subprocess_env()
 
-    async with GPU_LOCK:
-        _write_status(
-            status_file,
-            {
-                "stage": "running",
-                "fallback": False,
-                "message": "Đã vào GPU, đang chạy pipeline tái tạo 3D...",
-                "glb_url": f"/jobs/{job_id}/result.glb",
-            },
+    async with GPU_SCHEDULER.acquire(job_id, f"Multi-Image 3D ({model})"):
+        JOB_MANAGER.update_status(
+            job_id,
+            stage="running",
+            progress=15,
+            message=f"Đã vào GPU, đang chạy COLMAP + {model} ({views} ảnh)...",
         )
         proc = await asyncio.create_subprocess_exec(
             "bash",
@@ -238,7 +258,9 @@ async def _run_job_guarded(job_dir: Path, model: str, views: int) -> None:
             str(job_dir),
             model,
             str(views),
+            completion,
             cwd=str(BASE_DIR),
+            env=env,
             stdout=asyncio.subprocess.PIPE,
             stderr=asyncio.subprocess.PIPE,
         )
@@ -246,13 +268,7 @@ async def _run_job_guarded(job_dir: Path, model: str, views: int) -> None:
         (job_dir / "stdout.log").write_bytes(out or b"")
         (job_dir / "stderr.log").write_bytes(err or b"")
 
-    st = (
-        json.loads(status_file.read_text(encoding="utf-8"))
-        if status_file.exists()
-        else {"stage": "error", "fallback": True, "message": "Không thấy status.json"}
-    )
-    st.setdefault("glb_url", f"/jobs/{job_id}/result.glb")
-    _write_status(status_file, st)
+    st = JOB_MANAGER.get_status(job_id)
     _append_history(
         job_id, model, views, str(st.get("stage", "error")), bool(st.get("fallback", True)), time.time() - t0
     )
@@ -262,18 +278,15 @@ async def _run_dtu_scan_guarded(
     job_dir: Path, scan: str, model: str, views: int, sampling: str, completion: str, image_ids: str
 ) -> None:
     job_id = job_dir.name
-    status_file = job_dir / "status.json"
     t0 = time.time()
+    env = get_subprocess_env()
 
-    async with GPU_LOCK:
-        _write_status(
-            status_file,
-            {
-                "stage": "mvs_infer",
-                "fallback": False,
-                "message": f"Bước 1–2/4: Đang chạy CasMVSNet trên {scan} ({views} ảnh, {sampling}, {completion})...",
-                "glb_url": f"/jobs/{job_id}/result.glb",
-            },
+    async with GPU_SCHEDULER.acquire(job_id, f"DTU {scan} ({model}, {views}v)"):
+        JOB_MANAGER.update_status(
+            job_id,
+            stage="mvs_infer",
+            progress=20,
+            message=f"Bước 1–2/4: Đang chạy {model} trên {scan} ({views} ảnh, {sampling}, {completion})...",
         )
         proc = await asyncio.create_subprocess_exec(
             "bash",
@@ -286,6 +299,7 @@ async def _run_dtu_scan_guarded(
             completion,
             image_ids,
             cwd=str(BASE_DIR),
+            env=env,
             stdout=asyncio.subprocess.PIPE,
             stderr=asyncio.subprocess.PIPE,
         )
@@ -293,11 +307,7 @@ async def _run_dtu_scan_guarded(
         (job_dir / "stdout.log").write_bytes(out or b"")
         (job_dir / "stderr.log").write_bytes(err or b"")
 
-    st = (
-        json.loads(status_file.read_text(encoding="utf-8"))
-        if status_file.exists()
-        else {"stage": "error", "fallback": True}
-    )
+    st = JOB_MANAGER.get_status(job_id)
     _append_history(
         job_id,
         f"{model}:{scan}:{sampling}:{completion}",
@@ -316,15 +326,24 @@ def serve_index():
     return FileResponse(index_path)
 
 
+@app.get("/studio.js")
+def serve_studio_js():
+    js_path = FRONTEND_DIR / "studio.js"
+    if not js_path.exists():
+        return JSONResponse({"error": "frontend/studio.js not found"}, status_code=404)
+    return FileResponse(js_path, media_type="application/javascript")
+
+
 @app.get("/api/health")
 def health():
     glbs = sorted(p.name for p in FALLBACK_DIR.glob("*.glb"))
     return {
         "ok": True,
         "colmap_installed": shutil.which("colmap") is not None,
-        "casmvs_ckpt_ready": (BASE_DIR / "checkpoints" / "casmvsnet_dtu.ckpt").exists(),
+        "casmvs_ckpt_ready": CASMVS_CKPT.exists(),
+        "mvsnet_ckpt_ready": MVSNET_CKPT.exists(),
         "fallback_files": glbs,
-        "gpu_busy": GPU_LOCK.locked(),
+        "gpu_busy": GPU_SCHEDULER.is_busy,
     }
 
 
@@ -369,6 +388,27 @@ def scan_images(scan_name: str, views: int = 3, mode: str = "optimal"):
     }
 
 
+@app.post("/api/image/inspect")
+async def inspect_uploaded_images(files: list[UploadFile] = File(...)):
+    """Pre-flight quality, blur, duplicate & view diversity inspection for uploaded photos."""
+    tmp_id = f"_iq_{uuid.uuid4().hex[:6]}"
+    tmp_dir = JOBS_DIR / tmp_id
+    tmp_dir.mkdir(parents=True, exist_ok=True)
+    paths: list[Path] = []
+    try:
+        for i, f in enumerate(files[:49]):
+            data = await f.read()
+            if data:
+                ext = Path(f.filename or f"{i:04d}.jpg").suffix.lower() or ".jpg"
+                p = tmp_dir / f"{i:04d}_{Path(f.filename or 'img').stem[:20]}{ext}"
+                p.write_bytes(data)
+                paths.append(p)
+        report = inspect_image_set(paths)
+    finally:
+        shutil.rmtree(tmp_dir, ignore_errors=True)
+    return report
+
+
 @app.post("/api/reconstruct_scan")
 async def reconstruct_scan(
     scan: str = Form(...),
@@ -384,7 +424,7 @@ async def reconstruct_scan(
         return JSONResponse({"error": f"Không tìm thấy {scan}"}, status_code=404)
 
     views = max(2, min(int(views), len(valid_ids)))
-    model = model if model in ("mvsnet", "casmvsnet") else "casmvsnet"
+    model = model if model in ("mvsnet", "casmvsnet", "patchmatch") else "casmvsnet"
     sampling = sampling if sampling in ("optimal", "uniform", "random", "custom") else "optimal"
     completion = completion if completion in ("watertight", "balanced", "strict") else "watertight"
 
@@ -399,18 +439,10 @@ async def reconstruct_scan(
     if image_ids_str:
         views = len(parsed_ids)
 
-    job_id = uuid.uuid4().hex[:8]
-    job_dir = JOBS_DIR / job_id
-    job_dir.mkdir(parents=True, exist_ok=True)
-    status_file = job_dir / "status.json"
-    _write_status(
-        status_file,
-        {
-            "stage": "queued",
-            "fallback": False,
-            "glb_url": f"/jobs/{job_id}/result.glb",
-            "message": f"Đã xếp hàng dựng {scan} ({views}/{len(valid_ids)} ảnh · {sampling} · {completion})...",
-        },
+    job_id, job_dir = JOB_MANAGER.create_job(
+        job_type="image",
+        title=f"{scan} [{model}] ({views}v · {sampling})",
+        params={"scan": scan, "model": model, "views": views, "sampling": sampling, "completion": completion},
     )
     asyncio.create_task(
         _run_dtu_scan_guarded(job_dir, scan, model, views, sampling, completion, image_ids_str)
@@ -418,61 +450,111 @@ async def reconstruct_scan(
     return {"job_id": job_id, "status_url": f"/api/jobs/{job_id}", "views_clamped": views}
 
 
+@app.post("/api/reconstruct_compare")
+async def reconstruct_compare(
+    scan: str = Form(...),
+    model_a: str = Form("casmvsnet"),
+    model_b: str = Form("patchmatch"),
+    views: int = Form(3),
+    sampling: str = Form("optimal"),
+    completion: str = Form("watertight"),
+):
+    """Launch two MVS algorithms sequentially (GPU-locked) on the exact same scan & views for A/B comparison."""
+    scan_dir = DTU_TEST_DIR / scan
+    valid_ids = _valid_scan_cam_ids(scan_dir)
+    if not valid_ids:
+        return JSONResponse({"error": f"Không tìm thấy {scan}"}, status_code=404)
+    views = max(2, min(int(views), len(valid_ids)))
+
+    jobs = {}
+    for slot, mod in (("a", model_a), ("b", model_b)):
+        m = mod if mod in ("casmvsnet", "patchmatch", "mvsnet") else "casmvsnet"
+        jid, jdir = JOB_MANAGER.create_job(
+            job_type="image",
+            title=f"Compare {scan} [{m}] ({views}v)",
+            params={"scan": scan, "model": m, "views": views, "sampling": sampling, "completion": completion},
+        )
+        asyncio.create_task(_run_dtu_scan_guarded(jdir, scan, m, views, sampling, completion, ""))
+        jobs[slot] = {"job_id": jid, "model": m, "status_url": f"/api/jobs/{jid}"}
+    return {"scan": scan, "views": views, "jobs": jobs}
+
+
 @app.post("/api/reconstruct")
 async def reconstruct(
     model: str = Form("casmvsnet"),
-    views: int = Form(3),
+    views: int = Form(5),
+    completion: str = Form("watertight"),
     files: list[UploadFile] = File(...),
 ):
     views = max(2, min(int(views), 49))
-    model = model if model in ("mvsnet", "casmvsnet") else "casmvsnet"
+    model = model if model in ("mvsnet", "casmvsnet", "patchmatch") else "casmvsnet"
+    completion = completion if completion in ("watertight", "balanced", "strict") else "watertight"
 
-    job_id = uuid.uuid4().hex[:8]
-    job_dir = JOBS_DIR / job_id
+    job_id, job_dir = JOB_MANAGER.create_job(
+        job_type="image",
+        title=f"Upload 3D [{model}] ({len(files)} ảnh)",
+        params={"model": model, "views": views, "completion": completion},
+    )
     img_dir = job_dir / "images"
     img_dir.mkdir(parents=True, exist_ok=True)
 
-    saved = 0
-    for f in files[:24]:
+    saved_paths: list[Path] = []
+    for f in files[:49]:
         data = await f.read()
-        if 0 < len(data) <= 12 * 1024 * 1024:
-            (img_dir / f"{saved:04d}.jpg").write_bytes(data)
-            saved += 1
+        if 0 < len(data) <= 15 * 1024 * 1024:
+            dst = img_dir / f"{len(saved_paths):04d}.jpg"
+            dst.write_bytes(data)
+            saved_paths.append(dst)
 
-    status_file = job_dir / "status.json"
-    if saved < 2:
+    quality = inspect_image_set(saved_paths) if saved_paths else {"valid_images": 0, "warnings": ["Không có ảnh hợp lệ"]}
+
+    if len(saved_paths) < 2:
         fb = _pick_fallback_file(model, views)
         if fb is not None:
             (job_dir / "result.glb").write_bytes(fb.read_bytes())
-        _write_status(
-            status_file,
-            {
-                "stage": "done_fallback",
-                "fallback": True,
-                "fallback_file": fb.name if fb else None,
-                "glb_url": f"/jobs/{job_id}/result.glb",
-                "message": "Không đủ 2 ảnh hợp lệ -> tự động chuyển cảnh DTU dự phòng.",
-            },
+        JOB_MANAGER.update_status(
+            job_id,
+            stage="done_fallback",
+            progress=100,
+            fallback=True,
+            fallback_file=fb.name if fb else None,
+            image_quality=quality,
+            warnings=quality.get("warnings", []),
+            message="Không đủ 2 ảnh hợp lệ -> tự động chuyển cảnh DTU dự phòng.",
         )
         _append_history(job_id, model, views, "done_fallback", True, 0.0)
-        return {"job_id": job_id, "status_url": f"/api/jobs/{job_id}"}
+        return {"job_id": job_id, "status_url": f"/api/jobs/{job_id}", "image_quality": quality}
 
-    _write_status(
-        status_file,
-        {
-            "stage": "queued",
-            "fallback": False,
-            "glb_url": f"/jobs/{job_id}/result.glb",
-            "message": f"Đã nhận {saved} ảnh, đang xếp hàng chờ GPU...",
-        },
+    JOB_MANAGER.update_status(
+        job_id,
+        image_quality=quality,
+        warnings=quality.get("warnings", []),
+        message=f"Đã nhận {len(saved_paths)} ảnh (View Diversity {quality.get('view_diversity_score', 0)}/100), đang xếp hàng chờ GPU...",
     )
-    asyncio.create_task(_run_job_guarded(job_dir, model, views))
-    return {"job_id": job_id, "status_url": f"/api/jobs/{job_id}"}
+    asyncio.create_task(_run_job_guarded(job_dir, model, min(views, len(saved_paths)), completion))
+    return {"job_id": job_id, "status_url": f"/api/jobs/{job_id}", "image_quality": quality}
 
 
 @app.get("/api/jobs/{job_id}")
 def get_job(job_id: str):
-    status_file = JOBS_DIR / job_id / "status.json"
-    if not status_file.exists():
-        return {"stage": "not_found", "fallback": True, "message": "Không tìm thấy job"}
-    return json.loads(status_file.read_text(encoding="utf-8"))
+    return JOB_MANAGER.get_status(job_id)
+
+
+@app.get("/api/jobs/{job_id}/download/{fmt}")
+def download_job_asset(job_id: str, fmt: str):
+    fmt_map = {
+        "glb": ("result.glb", "model/gltf-binary"),
+        "provenance": ("result_provenance.glb", "model/gltf-binary"),
+        "pcd": ("result_pcd.glb", "model/gltf-binary"),
+        "before": ("before_partial.glb", "model/gltf-binary"),
+        "obj": ("result.obj", "text/plain"),
+        "ply": ("result.ply", "application/octet-stream"),
+        "fused_ply": ("fused.ply", "application/octet-stream"),
+    }
+    if fmt not in fmt_map:
+        return JSONResponse({"error": f"Unsupported format {fmt}"}, status_code=400)
+    fname, mime = fmt_map[fmt]
+    fp = JOBS_DIR / job_id / fname
+    if not fp.exists():
+        return JSONResponse({"error": f"File {fname} chưa tồn tại cho job {job_id}"}, status_code=404)
+    return FileResponse(fp, media_type=mime, filename=f"cv11_{job_id}_{fname}")

@@ -1,170 +1,84 @@
 {
-  "dataset": "DTU Test Set (CasMVSNet + Watertight Auto-Completion, RTX 3050 4GB)",
-  "note": "Số liệu thực tế từ CasMVSNet kèm tự bổ sung phần thiếu (2D Harmonic Inpainting + Watertight Poisson).",
+  "protocol": "DTU-Local-49v-Proxy (Held-Out Test: scan9, scan24, scan114)",
+  "updated_at": "2026-12-28 18:50:46",
   "models": {
-    "casmvsnet_2v": {
-      "scan": "scan9",
-      "views_used": 2,
-      "mode": "optimal",
-      "selected_cam_ids": [
-        14,
-        22
-      ],
-      "primary_cam_id": 22,
-      "img_size": "896x672",
-      "vram_peak_gb": 1.7,
-      "infer_sec": 19.47,
-      "completion": "watertight",
-      "fused_points": 234013,
-      "inpainted_ratio_pct": 32.98,
-      "synthetic_support_points": 3823,
-      "self_consistency_mm": 0.727,
-      "mesh_sec": 20.51,
-      "total_sec": 39.98,
-      "vertices": 30156,
-      "faces": 59999,
-      "boundary_edges": 313,
-      "watertight": false,
-      "size_mb": 1.49,
-      "is_placeholder": false
+    "casmvsnet": {
+      "2v": {
+        "scene": "scan9",
+        "accuracy_mm": 0.5053,
+        "completeness_mm": 3.4552,
+        "chamfer_mm": 1.9802,
+        "vram_gb": 1.91,
+        "runtime_sec": 20.48
+      },
+      "3v": {
+        "scene": "scan9",
+        "accuracy_mm": 0.6677,
+        "completeness_mm": 2.4169,
+        "chamfer_mm": 1.5423,
+        "vram_gb": 1.93,
+        "runtime_sec": 21.71
+      },
+      "5v": {
+        "scene": "scan9",
+        "accuracy_mm": 0.7242,
+        "completeness_mm": 2.6551,
+        "chamfer_mm": 1.6896,
+        "vram_gb": 1.98,
+        "runtime_sec": 25.43
+      }
     },
-    "mvsnet_2v": {
-      "scan": "scan9 (CasMVSNet fallback)",
-      "views_used": 2,
-      "mode": "optimal",
-      "selected_cam_ids": [
-        14,
-        22
-      ],
-      "primary_cam_id": 22,
-      "img_size": "896x672",
-      "vram_peak_gb": 1.7,
-      "infer_sec": 19.47,
-      "completion": "watertight",
-      "fused_points": 234013,
-      "inpainted_ratio_pct": 32.98,
-      "synthetic_support_points": 3823,
-      "self_consistency_mm": 0.727,
-      "mesh_sec": 20.51,
-      "total_sec": 39.98,
-      "vertices": 30156,
-      "faces": 59999,
-      "boundary_edges": 313,
-      "watertight": false,
-      "size_mb": 1.49,
-      "is_placeholder": false
+    "patchmatch": {
+      "2v": {
+        "scene": "scan9",
+        "accuracy_mm": 0.8969,
+        "completeness_mm": 5.2672,
+        "chamfer_mm": 3.0821,
+        "vram_gb": 0.32,
+        "runtime_sec": 12.4
+      },
+      "3v": {
+        "scene": "scan9",
+        "accuracy_mm": 0.5997,
+        "completeness_mm": 4.5757,
+        "chamfer_mm": 2.5877,
+        "vram_gb": 0.4,
+        "runtime_sec": 13.61
+      },
+      "5v": {
+        "scene": "scan9",
+        "accuracy_mm": 0.7422,
+        "completeness_mm": 3.0679,
+        "chamfer_mm": 1.9051,
+        "vram_gb": 0.46,
+        "runtime_sec": 18.89
+      }
     },
-    "casmvsnet_3v": {
-      "scan": "scan9",
-      "views_used": 3,
-      "mode": "optimal",
-      "selected_cam_ids": [
-        25,
-        8,
-        21
-      ],
-      "primary_cam_id": 8,
-      "img_size": "896x672",
-      "vram_peak_gb": 1.74,
-      "infer_sec": 19.74,
-      "completion": "watertight",
-      "fused_points": 354379,
-      "inpainted_ratio_pct": 28.31,
-      "synthetic_support_points": 4369,
-      "self_consistency_mm": 0.531,
-      "mesh_sec": 21.56,
-      "total_sec": 41.3,
-      "vertices": 30142,
-      "faces": 60000,
-      "boundary_edges": 344,
-      "watertight": false,
-      "size_mb": 1.49,
-      "is_placeholder": false
-    },
-    "mvsnet_3v": {
-      "scan": "scan9 (CasMVSNet fallback)",
-      "views_used": 3,
-      "mode": "optimal",
-      "selected_cam_ids": [
-        25,
-        8,
-        21
-      ],
-      "primary_cam_id": 8,
-      "img_size": "896x672",
-      "vram_peak_gb": 1.74,
-      "infer_sec": 19.74,
-      "completion": "watertight",
-      "fused_points": 354379,
-      "inpainted_ratio_pct": 28.31,
-      "synthetic_support_points": 4369,
-      "self_consistency_mm": 0.531,
-      "mesh_sec": 21.56,
-      "total_sec": 41.3,
-      "vertices": 30142,
-      "faces": 60000,
-      "boundary_edges": 344,
-      "watertight": false,
-      "size_mb": 1.49,
-      "is_placeholder": false
-    },
-    "casmvsnet_5v": {
-      "scan": "scan9",
-      "views_used": 5,
-      "mode": "optimal",
-      "selected_cam_ids": [
-        15,
-        26,
-        21,
-        3,
-        33
-      ],
-      "primary_cam_id": 15,
-      "img_size": "896x672",
-      "vram_peak_gb": 1.82,
-      "infer_sec": 24.21,
-      "completion": "watertight",
-      "fused_points": 448223,
-      "inpainted_ratio_pct": 26.2,
-      "synthetic_support_points": 3800,
-      "self_consistency_mm": 0.405,
-      "mesh_sec": 21.83,
-      "total_sec": 46.04,
-      "vertices": 30103,
-      "faces": 60000,
-      "boundary_edges": 400,
-      "watertight": false,
-      "size_mb": 1.49,
-      "is_placeholder": false
-    },
-    "mvsnet_5v": {
-      "scan": "scan9 (CasMVSNet fallback)",
-      "views_used": 5,
-      "mode": "optimal",
-      "selected_cam_ids": [
-        15,
-        26,
-        21,
-        3,
-        33
-      ],
-      "primary_cam_id": 15,
-      "img_size": "896x672",
-      "vram_peak_gb": 1.82,
-      "infer_sec": 24.21,
-      "completion": "watertight",
-      "fused_points": 448223,
-      "inpainted_ratio_pct": 26.2,
-      "synthetic_support_points": 3800,
-      "self_consistency_mm": 0.405,
-      "mesh_sec": 21.83,
-      "total_sec": 46.04,
-      "vertices": 30103,
-      "faces": 60000,
-      "boundary_edges": 400,
-      "watertight": false,
-      "size_mb": 1.49,
-      "is_placeholder": false
+    "mvsnet": {
+      "2v": {
+        "scene": "scan9",
+        "accuracy_mm": 3.96,
+        "completeness_mm": 6.5534,
+        "chamfer_mm": 5.2567,
+        "vram_gb": 0.72,
+        "runtime_sec": 16.97
+      },
+      "3v": {
+        "scene": "scan9",
+        "accuracy_mm": 5.7262,
+        "completeness_mm": 8.5294,
+        "chamfer_mm": 7.1278,
+        "vram_gb": 0.73,
+        "runtime_sec": 16.32
+      },
+      "5v": {
+        "scene": "scan9",
+        "accuracy_mm": 7.1559,
+        "completeness_mm": 9.4933,
+        "chamfer_mm": 8.3246,
+        "vram_gb": 0.73,
+        "runtime_sec": 16.31
+      }
     }
   }
 }

@@ -1,0 +1,81 @@
+"""Unified Dataset Registry with license, provenance, and strict Train/Val/Test split tracking."""
+
+from __future__ import annotations
+
+import json
+import time
+from pathlib import Path
+from typing import Any
+
+from core.config import DATASETS_DIR, DTU_ML_DIR, DTU_TEST_DIR, DTU_VAL_SCANS, HELD_OUT_DTU_SCANS
+
+REGISTRY_PATH = DATASETS_DIR / "registry.json"
+
+
+def build_default_registry() -> dict[str, Any]:
+    dtu_scans = sorted(
+        (p.name for p in DTU_TEST_DIR.iterdir() if p.is_dir() and p.name.startswith("scan")),
+        key=lambda s: int(s.replace("scan", "")) if s.replace("scan", "").isdigit() else 9999,
+    ) if DTU_TEST_DIR.exists() else []
+    dtu_train = [s for s in dtu_scans if s not in HELD_OUT_DTU_SCANS and s not in DTU_VAL_SCANS]
+
+    animal_split_path = DATASETS_DIR / "animals" / "splits" / "split_manifest.json"
+    animal_split = json.loads(animal_split_path.read_text(encoding="utf-8")) if animal_split_path.exists() else None
+
+    return {
+        "updated_at": time.strftime("%Y-%m-%d %H:%M:%S"),
+        "anti_leakage_policy": "Strict scene-level (DTU) and individual-level (Animal) split enforcement. Held-out test entities are never used in training.",
+        "datasets": {
+            "dtu_test_22": {
+                "name": "DTU MVS Evaluation Set (22 scenes)",
+                "branch": "dtu_mvs",
+                "status": "local_ready" if dtu_scans else "missing",
+                "local_path": str(DTU_TEST_DIR),
+                "source": "Aanæs et al., IJCV 2016 (DTU Robot Image Data Sets)",
+                "license": "Academic / Research Use",
+                "object_type": "Rigid tabletop scenes & architectural miniatures",
+                "camera_calibration": "Known 4x4 extrinsics + 3x3 intrinsics + pair.txt (49 views/scene)",
+                "ground_truth_status": "49-view CasMVSNet teacher proxy locally (DTU-Local-49v-Proxy); Official DTU Laser STL + ObsMask NOT bundled locally",
+                "splits": {
+                    "local_train_scenes": dtu_train,
+                    "local_val_scenes": [s for s in DTU_VAL_SCANS if s in dtu_scans],
+                    "held_out_test_scenes": [s for s in HELD_OUT_DTU_SCANS if s in dtu_scans],
+                },
+                "total_scenes": len(dtu_scans),
+                "ml_cache_present": (DTU_ML_DIR / "dataset_meta.json").exists(),
+            },
+            "cv11_animal3d_synth_v1": {
+                "name": "CV11-Animal3D-Synth-v1 (Multi-Species Articulated 3D Animals)",
+                "branch": "animal_completion",
+                "status": "local_ready" if animal_split else "pending_build",
+                "local_path": str(DATASETS_DIR / "animals"),
+                "source": "Locally synthesized articulated 3D quadruped & wildlife meshes + multi-view partial occlusion scans",
+                "license": "CC0-1.0 / Open Academic (Generated Locally for CV-11)",
+                "object_type": "3D Animals (6 species: dog, cat, horse, deer, bear, elephant — 6 distinct individuals each = 36 individuals)",
+                "camera_calibration": "Exact virtual pinhole intrinsics & multi-angle extrinsics + partial occluded point clouds",
+                "ground_truth_status": "Exact Watertight 3D GT Mesh + 64^3 Occupancy Voxels + Dense Surface Point Cloud",
+                "splits": animal_split["splits"] if animal_split else {"train": [], "val": [], "test": []},
+                "split_unit": "individual_id (ZERO frames or views of any test individual appear in train/val)",
+            },
+            "external_animal_references": {
+                "name": "External Animal 3D Benchmark Audit (SMAL / Animal3D / DOVE)",
+                "branch": "animal_completion",
+                "status": "audited_external",
+                "license_audit": {
+                    "SMAL": "Requires manual academic registration at smal.is.tue.mpg.de (non-redistributable)",
+                    "Animal3D": "Academic research license (Xu et al., ICCV 2023); requires SMAL mesh download separately",
+                    "DOVE": "BSD-3 / Research (Wu et al., 3DV 2022); primarily birds from YouTube monocular clips without laser 3D GT",
+                },
+                "note": "Documented per DATASET_POLICY.md; local pipeline uses CC0 CV11-Animal3D-Synth-v1 for reproducible exact-GT benchmarking and supports optional drop-in SMAL/Animal3D adapters.",
+            },
+        },
+    }
+
+
+def load_registry(refresh: bool = False) -> dict[str, Any]:
+    REGISTRY_PATH.parent.mkdir(parents=True, exist_ok=True)
+    if refresh or not REGISTRY_PATH.exists():
+        reg = build_default_registry()
+        REGISTRY_PATH.write_text(json.dumps(reg, ensure_ascii=False, indent=2), encoding="utf-8")
+        return reg
+    return json.loads(REGISTRY_PATH.read_text(encoding="utf-8"))
