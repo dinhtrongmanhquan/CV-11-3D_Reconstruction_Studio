@@ -1,0 +1,1 @@
+scene,model,views,sampling,img_size,accuracy_mm,completeness_mm,overall_chamfer_mm,vram_peak_gb,runtime_sec,notes

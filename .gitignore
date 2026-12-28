@@ -1,0 +1,27 @@
+# Large datasets, caches, job artifacts, and model binaries (kept on D:, excluded from Git)
+data_dtu/
+datasets/animals/raw/
+datasets/animals/processed/
+checkpoints/
+models/
+jobs/
+outputs/
+_cache/
+__pycache__/
+*.pyc
+*.pyo
+*.ckpt
+*.pth
+*.pt
+*.onnx
+*.ply
+*.glb
+*.obj
+*.mp4
+*.mov
+*.avi
+*.npz
+*.npy
+*.log
+.DS_Store
+Thumbs.db

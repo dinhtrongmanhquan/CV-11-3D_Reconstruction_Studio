@@ -1,0 +1,726 @@
+<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>CV-11 — Tái tạo vật thể 3D (2..N ảnh + Tự bổ sung phần thiếu)</title>
+  <script type="module" src="https://ajax.googleapis.com/ajax/libs/model-viewer/3.5.0/model-viewer.min.js"></script>
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+      background: #0d1117;
+      color: #f0f6fc;
+      display: flex;
+      flex-direction: column;
+      min-height: 100vh;
+    }
+    header {
+      padding: 10px 14px;
+      background: #161b22;
+      border-bottom: 1px solid #30363d;
+    }
+    header h1 {
+      margin: 0 0 8px 0;
+      font-size: 15px;
+      font-weight: 600;
+      color: #e6edf3;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 6px;
+    }
+    .bar {
+      display: flex;
+      gap: 8px;
+      flex-wrap: wrap;
+      align-items: center;
+    }
+    .bar-row2 {
+      margin-top: 8px;
+      padding-top: 8px;
+      border-top: 1px solid #21262d;
+      display: flex;
+      gap: 10px;
+      flex-wrap: wrap;
+      align-items: center;
+      font-size: 12px;
+      color: #c9d1d9;
+    }
+    select, button, label.file-btn, input[type="number"] {
+      padding: 6px 10px;
+      border-radius: 8px;
+      border: 1px solid #30363d;
+      background: #21262d;
+      color: #f0f6fc;
+      font-size: 13px;
+      cursor: pointer;
+    }
+    input[type="number"] { width: 64px; cursor: text; text-align: center; font-weight: 600; }
+    input[type="range"] { width: 150px; accent-color: #7c3aed; cursor: pointer; }
+    select:hover, button:hover, label.file-btn:hover { border-color: #58a6ff; }
+    button.purple { background: #7c3aed; border-color: #8b5cf6; font-weight: 600; }
+    button.primary { background: #1f6feb; border-color: #388bfd; font-weight: 600; }
+    button.secondary { background: #238636; border-color: #2ea043; font-weight: 600; }
+    button.pill { padding: 4px 8px; font-size: 12px; border-radius: 999px; background: #161b22; }
+    button.pill.active { background: #1f6feb; border-color: #58a6ff; font-weight: 600; }
+    button.ghost { background: rgba(22,27,34,0.88); border-color: #30363d; font-size: 12px; padding: 5px 9px; }
+    button:disabled { opacity: 0.45; cursor: not-allowed; }
+    input[type="file"] { display: none; }
+
+    .status-strip {
+      padding: 8px 14px;
+      font-size: 13px;
+      background: #121821;
+      border-bottom: 1px solid #21262d;
+      color: #93c5fd;
+      display: flex;
+      justify-content: space-between;
+      gap: 8px;
+      flex-wrap: wrap;
+      align-items: center;
+    }
+    .metrics-strip {
+      padding: 6px 14px;
+      font-size: 12px;
+      background: #0f141c;
+      border-bottom: 1px solid #21262d;
+      color: #c9d1d9;
+      display: flex;
+      gap: 14px;
+      flex-wrap: wrap;
+      align-items: center;
+    }
+    .metrics-strip b { color: #58a6ff; }
+    .badge {
+      padding: 2px 8px;
+      border-radius: 999px;
+      font-size: 11px;
+      font-weight: 600;
+      background: #1f2937;
+      color: #fbbf24;
+    }
+    .badge.live { background: #14532d; color: #86efac; }
+
+    /* 4-Step Pipeline Gallery (Reference | Depth | Probability | Auto-Completion) */
+    .steps-panel {
+      background: #0b0f16;
+      border-bottom: 1px solid #21262d;
+      padding: 8px 14px;
+    }
+    .steps-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin-bottom: 6px;
+      font-size: 12px;
+      color: #c9d1d9;
+    }
+    .steps-grid {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(160px, 1fr));
+      gap: 8px;
+    }
+    @media (max-width: 760px) {
+      .steps-grid { grid-template-columns: repeat(2, 1fr); }
+    }
+    .step-card {
+      background: #161b22;
+      border: 1px solid #30363d;
+      border-radius: 8px;
+      overflow: hidden;
+      display: flex;
+      flex-direction: column;
+    }
+    .step-card img {
+      width: 100%;
+      aspect-ratio: 4 / 3;
+      object-fit: cover;
+      display: block;
+      background: #0d1117;
+    }
+    .step-cap {
+      padding: 4px 8px;
+      font-size: 11px;
+      color: #cbd5e1;
+      text-align: center;
+      border-top: 1px solid #21262d;
+    }
+
+    .preview-strip {
+      display: none;
+      padding: 6px 14px;
+      background: #0d1117;
+      border-bottom: 1px solid #21262d;
+      gap: 7px;
+      overflow-x: auto;
+      align-items: center;
+    }
+    .thumb-wrap { position: relative; flex: 0 0 auto; cursor: pointer; }
+    .thumb-wrap img { height: 56px; border-radius: 6px; display: block; }
+    .thumb-tag {
+      position: absolute; bottom: 2px; left: 3px;
+      background: rgba(0, 0, 0, 0.74); color: #fff;
+      font-size: 10px; padding: 1px 4px; border-radius: 4px;
+    }
+
+    .viewer-wrap { position: relative; flex: 1; display: flex; flex-direction: column; }
+    .viewer-tools {
+      position: absolute; top: 10px; right: 12px; z-index: 10;
+      display: flex; gap: 6px; flex-wrap: wrap;
+    }
+    model-viewer {
+      width: 100%;
+      flex: 1;
+      min-height: 54vh;
+      background: radial-gradient(circle at center, #2d3748 0%, #1a202c 100%);
+    }
+    model-viewer.light-bg {
+      background: radial-gradient(circle at center, #f1f5f9 0%, #cbd5e1 100%);
+    }
+    footer {
+      padding: 6px 14px;
+      font-size: 11px;
+      color: #8b949e;
+      background: #161b22;
+      border-top: 1px solid #30363d;
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>
+      <span>CV-11 · Tái tạo 3D đa góc nhìn (2..N ảnh) + Tự bổ sung phần thiếu</span>
+      <span class="badge">RTX 3050 4GB · CasMVSNet + Watertight Completion</span>
+    </h1>
+
+    <div class="bar">
+      <select id="scanSelect" onchange="onScanChanged()">
+        <option value="">Đang tải scan...</option>
+      </select>
+      <select id="samplingMode" onchange="onViewsOrModeChanged()">
+        <option value="optimal" selected>Góc tối ưu (Vòm 3D)</option>
+        <option value="uniform">Góc đều (Uniform)</option>
+        <option value="random">Ngẫu nhiên (Random)</option>
+        <option value="custom">Tự chọn ảnh bên dưới</option>
+      </select>
+      <select id="completionMode" title="Chế độ tự bổ sung các phần còn thiếu của scan">
+        <option value="watertight" selected>✨ Tự bổ sung kín khối (Watertight)</option>
+        <option value="balanced">🧩 Lấp lỗ bề mặt (Balanced)</option>
+        <option value="strict">🔬 Nguyên bản MVS (Strict)</option>
+      </select>
+      <select id="model" onchange="refreshMetricsBadge()">
+        <option value="casmvsnet" selected>CasMVSNet</option>
+        <option value="mvsnet">MVSNet</option>
+      </select>
+      <button id="btnRunScan" class="purple" onclick="runSelectedScan()">🚀 Dựng Scan DTU</button>
+      <button id="btnFallback" class="secondary" onclick="loadFallback()">⚡ Xem nhanh</button>
+      <label class="file-btn" for="picker" id="pickerLabel">📷 Ảnh ngoài (0)</label>
+      <input id="picker" type="file" accept="image/*" capture="environment" multiple onchange="onFilesSelected()" />
+      <button id="btnRun" class="primary" onclick="startJob()">Tải lên &amp; Dựng</button>
+    </div>
+
+    <div class="bar-row2">
+      <span>Số lượng ảnh (<b>2 → <span id="maxImgsLabel">49</span></b>):</span>
+      <input id="viewsSlider" type="range" min="2" max="49" value="3" oninput="syncViews(this.value, false)" onchange="syncViews(this.value, true)" />
+      <input id="viewsInput" type="number" min="2" max="49" value="3" onchange="syncViews(this.value, true)" />
+      <div id="presetBtns" style="display:flex;gap:5px;flex-wrap:wrap;">
+        <button class="pill" onclick="setViewsPreset(2)">2 ảnh</button>
+        <button class="pill active" onclick="setViewsPreset(3)">3 ảnh</button>
+        <button class="pill" onclick="setViewsPreset(5)">5 ảnh</button>
+        <button class="pill" onclick="setViewsPreset(10)">10 ảnh</button>
+        <button class="pill" onclick="setViewsPreset(20)">20 ảnh</button>
+        <button class="pill" id="btnAllViews" onclick="setViewsPreset(currentMaxImgs)">Tất cả (49)</button>
+      </div>
+    </div>
+  </header>
+
+  <div class="status-strip">
+    <span id="status">Sẵn sàng. Đang hiển thị scan9 (3 ảnh · Tự bổ sung kín khối Watertight).</span>
+    <span id="modeBadge" class="badge live">DTU Thật · Watertight</span>
+  </div>
+
+  <div class="metrics-strip" id="metricsStrip">
+    <span>Đang tải thông số...</span>
+  </div>
+
+  <!-- 4-Step Pipeline Gallery matching classic MVSNet Reference | Depth | Probability | Completion -->
+  <section class="steps-panel" id="stepsPanel">
+    <div class="steps-header">
+      <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+        <b>Các bước tái tạo MVSNet (Reference → Depth → Probability → Tự bổ sung lỗ):</b>
+        <select id="visCamSelect" onchange="onVisCamChanged()" style="padding:3px 8px;font-size:12px;">
+          <option value="primary">Góc chính (Cam mặc định)</option>
+        </select>
+      </div>
+      <div style="display:flex;gap:6px;">
+        <a id="btnDownloadTriptych" href="/fallback/vis_3v/pipeline_triptych.png" download="cv11_pipeline_4steps.png" style="text-decoration:none;">
+          <button class="ghost" type="button">⬇ Tải sơ đồ 4 bước (.png)</button>
+        </a>
+        <button class="ghost" type="button" onclick="toggleStepsPanel()" id="btnToggleSteps">▲ Thu gọn</button>
+      </div>
+    </div>
+    <div class="steps-grid" id="stepsGrid">
+      <div class="step-card">
+        <img id="imgStep1" src="/fallback/vis_3v/step1_ref.jpg" alt="Reference Image" />
+        <div class="step-cap">1. Reference Image (Ảnh gốc)</div>
+      </div>
+      <div class="step-card">
+        <img id="imgStep2" src="/fallback/vis_3v/step2_depth.jpg" alt="Depth Map" />
+        <div class="step-cap">2. Depth Map (Bản đồ độ sâu)</div>
+      </div>
+      <div class="step-card">
+        <img id="imgStep3" src="/fallback/vis_3v/step3_prob.jpg" alt="Probability Map" />
+        <div class="step-cap">3. Probability Map (Độ tin cậy)</div>
+      </div>
+      <div class="step-card">
+        <img id="imgStep4" src="/fallback/vis_3v/step4_completion.jpg" alt="Fusion & Auto-Completion" />
+        <div class="step-cap">4. Khớp MVS (xanh) + Tự lấp lỗ (cam)</div>
+      </div>
+    </div>
+  </section>
+
+  <div id="scanPreview" class="preview-strip"></div>
+
+  <div class="viewer-wrap">
+    <div class="viewer-tools">
+      <button class="ghost" onclick="toggleRotate()" id="btnRot">⏸ Dừng xoay</button>
+      <button class="ghost" onclick="toggleBg()">☀ Đổi nền</button>
+      <button class="ghost" onclick="resetCam()">🎯 Reset góc</button>
+    </div>
+    <model-viewer
+      id="mv"
+      src="/fallback/casmvsnet_3v.glb"
+      camera-controls
+      auto-rotate
+      auto-rotate-delay="2500"
+      rotation-per-second="14deg"
+      environment-image="neutral"
+      shadow-intensity="0.35"
+      exposure="1.25"
+      camera-orbit="0deg 78deg 2.6m"
+      field-of-view="34deg"
+      alt="Mô hình 3D tái tạo CV-11">
+    </model-viewer>
+  </div>
+
+  <footer>
+    CV-11 · Hỗ trợ chọn tự do từ <b>2 đến toàn bộ ảnh trong scan</b> (tự chia nhóm 4 góc lân cận/lượt, không bao giờ tràn 4 GB VRAM) + 4 bước trực quan hóa + Tự bổ sung phần thiếu (2D Harmonic Inpainting + Watertight Poisson).
+  </footer>
+
+  <script>
+    const API = "";
+    const mv = document.getElementById("mv");
+    const statusEl = document.getElementById("status");
+    const badgeEl = document.getElementById("modeBadge");
+    const metricsEl = document.getElementById("metricsStrip");
+    const btnRun = document.getElementById("btnRun");
+    const btnRunScan = document.getElementById("btnRunScan");
+
+    let metricsDB = { models: {} };
+    let availableFallbacks = [];
+    let scanInfoMap = {};
+    let currentMaxImgs = 49;
+    let currentViews = 3;
+    let selectedScanImages = new Set();
+    let allScanImages = [];
+    let currentVisBase = "/fallback/vis_3v";
+    let currentVisEntries = [];
+    let activeTimer = null;
+    let tickTimer = null;
+
+    function getViews() {
+      return Math.max(2, Math.min(currentMaxImgs, parseInt(document.getElementById("viewsInput").value, 10) || 3));
+    }
+
+    function updatePresetHighlight(v) {
+      document.querySelectorAll("#presetBtns .pill").forEach(btn => {
+        const txt = btn.textContent;
+        const isAll = btn.id === "btnAllViews" && v === currentMaxImgs;
+        const m = txt.match(/^(\d+)\s+ảnh/);
+        const matchNum = m && parseInt(m[1], 10) === v;
+        btn.classList.toggle("active", Boolean(isAll || matchNum));
+      });
+    }
+
+    function syncViews(val, triggerReload) {
+      const v = Math.max(2, Math.min(currentMaxImgs, parseInt(val, 10) || 3));
+      currentViews = v;
+      document.getElementById("viewsSlider").value = v;
+      document.getElementById("viewsInput").value = v;
+      updatePresetHighlight(v);
+      if (triggerReload) {
+        onViewsOrModeChanged();
+      }
+    }
+
+    function setViewsPreset(v) {
+      syncViews(v, true);
+    }
+
+    function setBusy(busy, label) {
+      btnRun.disabled = busy;
+      btnRunScan.disabled = busy;
+      if (!busy && tickTimer) { clearInterval(tickTimer); tickTimer = null; }
+      if (label) btnRunScan.textContent = label;
+    }
+
+    function toggleRotate() {
+      const btn = document.getElementById("btnRot");
+      if (mv.hasAttribute("auto-rotate")) {
+        mv.removeAttribute("auto-rotate");
+        btn.textContent = "▶ Tự xoay";
+      } else {
+        mv.setAttribute("auto-rotate", "");
+        btn.textContent = "⏸ Dừng xoay";
+      }
+    }
+
+    function toggleBg() { mv.classList.toggle("light-bg"); }
+
+    function resetCam() {
+      mv.cameraOrbit = "0deg 78deg 2.6m";
+      mv.fieldOfView = "34deg";
+    }
+
+    function toggleStepsPanel() {
+      const grid = document.getElementById("stepsGrid");
+      const btn = document.getElementById("btnToggleSteps");
+      const hidden = grid.style.display === "none";
+      grid.style.display = hidden ? "grid" : "none";
+      btn.textContent = hidden ? "▲ Thu gọn" : "▼ Hiện 4 bước";
+    }
+
+    function setStepVisuals(visBase, visEntries) {
+      if (!visBase) return;
+      currentVisBase = visBase;
+      currentVisEntries = visEntries || [];
+      const ts = Date.now();
+      document.getElementById("imgStep1").src = `${visBase}/step1_ref.jpg?t=${ts}`;
+      document.getElementById("imgStep2").src = `${visBase}/step2_depth.jpg?t=${ts}`;
+      document.getElementById("imgStep3").src = `${visBase}/step3_prob.jpg?t=${ts}`;
+      document.getElementById("imgStep4").src = `${visBase}/step4_completion.jpg?t=${ts}`;
+      document.getElementById("btnDownloadTriptych").href = `${visBase}/pipeline_triptych.png?t=${ts}`;
+
+      const camSel = document.getElementById("visCamSelect");
+      let opts = `<option value="primary">Góc chính (tổng hợp 4 bước)</option>`;
+      for (const e of currentVisEntries) {
+        opts += `<option value="${e.cam_id}">Cam #${e.cam_id} (Ref / Depth / Prob)</option>`;
+      }
+      camSel.innerHTML = opts;
+    }
+
+    function onVisCamChanged() {
+      const val = document.getElementById("visCamSelect").value;
+      const ts = Date.now();
+      if (val === "primary") {
+        document.getElementById("imgStep1").src = `${currentVisBase}/step1_ref.jpg?t=${ts}`;
+        document.getElementById("imgStep2").src = `${currentVisBase}/step2_depth.jpg?t=${ts}`;
+        document.getElementById("imgStep3").src = `${currentVisBase}/step3_prob.jpg?t=${ts}`;
+        return;
+      }
+      const entry = currentVisEntries.find(e => String(e.cam_id) === String(val));
+      if (entry) {
+        document.getElementById("imgStep1").src = `${currentVisBase}/${entry.ref}?t=${ts}`;
+        document.getElementById("imgStep2").src = `${currentVisBase}/${entry.depth}?t=${ts}`;
+        document.getElementById("imgStep3").src = `${currentVisBase}/${entry.prob}?t=${ts}`;
+      }
+    }
+
+    function renderMetricsObj(row) {
+      if (!row) {
+        metricsEl.innerHTML = `<span>Chọn scan, kéo thanh số ảnh (<b>2..${currentMaxImgs}</b>) và bấm <b>Dựng Scan DTU</b>.</span>`;
+        return;
+      }
+      const cams = Array.isArray(row.selected_cam_ids)
+        ? (row.selected_cam_ids.length <= 6 ? `[${row.selected_cam_ids.join(", ")}]` : `[${row.selected_cam_ids.slice(0, 5).join(", ")}… (${row.selected_cam_ids.length} góc)]`)
+        : "—";
+      const errTxt = row.self_consistency_mm != null ? `${row.self_consistency_mm} mm` : "—";
+      const ptsTxt = row.fused_points ? Number(row.fused_points).toLocaleString("vi-VN") : "—";
+      const facesTxt = row.faces ? Number(row.faces).toLocaleString("vi-VN") : "—";
+      const holeTxt = row.boundary_edges != null ? `${row.boundary_edges} biên hở` : "—";
+      const compTxt = row.inpainted_ratio_pct != null ? `${row.inpainted_ratio_pct}% + ${row.synthetic_support_points || 0} điểm kín khối` : (row.completion || "watertight");
+      metricsEl.innerHTML = `
+        <span>Scene: <b>${row.scan || row.scene || "DTU"}</b></span>
+        <span>Số ảnh: <b>${row.views_used || getViews()}</b> (${cams})</span>
+        <span>Phân giải: <b>${row.img_size || "896×672"}</b></span>
+        <span>Sai số khớp: <b>${errTxt}</b></span>
+        <span>Tự bổ sung: <b>${compTxt}</b></span>
+        <span>Điểm: <b>${ptsTxt}</b> · Mặt: <b>${facesTxt}</b> · <b>${holeTxt}</b></span>
+        <span>VRAM: <b>${row.vram_peak_gb ?? "—"} GB</b> · TG: <b>${row.total_sec ?? "—"}s</b></span>
+      `;
+    }
+
+    async function initApp() {
+      mv.src = `${API}/fallback/casmvsnet_3v.glb?t=${Date.now()}`;
+      setStepVisuals("/fallback/vis_3v", []);
+      try {
+        const [mRes, hRes, sRes] = await Promise.all([
+          fetch(`${API}/api/metrics`).then(r => r.json()),
+          fetch(`${API}/api/health`).then(r => r.json()),
+          fetch(`${API}/api/scans`).then(r => r.json()),
+        ]);
+        metricsDB = mRes || { models: {} };
+        availableFallbacks = hRes.fallback_files || [];
+        const sel = document.getElementById("scanSelect");
+        const scanInfo = sRes.scan_info || (sRes.scans || []).map(n => ({ name: n, total_images: 49 }));
+        scanInfoMap = {};
+        for (const it of scanInfo) scanInfoMap[it.name] = it.total_images;
+
+        if (scanInfo.length > 0) {
+          sel.innerHTML = scanInfo
+            .map(it => `<option value="${it.name}" ${it.name === "scan9" ? "selected" : ""}>${it.name} (${it.total_images} ảnh)</option>`)
+            .join("");
+          await onScanChanged();
+        } else {
+          sel.innerHTML = `<option value="">Không có scan DTU</option>`;
+        }
+      } catch (e) {
+        console.warn("Init fetch warning:", e);
+      }
+      refreshMetricsBadge();
+    }
+
+    function pickSafeFallbackUrl(m, v) {
+      const nv = v <= 2 ? 2 : (v <= 4 ? 3 : 5);
+      const candidates = [`${m}_${nv}v.glb`, `casmvsnet_${nv}v.glb`, `casmvsnet_3v.glb`];
+      if (availableFallbacks.length > 0) {
+        for (const name of candidates) {
+          if (availableFallbacks.includes(name)) return { url: `${API}/fallback/${name}`, file: name, nv };
+        }
+        return { url: `${API}/fallback/${availableFallbacks[0]}`, file: availableFallbacks[0], nv: 3 };
+      }
+      return { url: `${API}/fallback/casmvsnet_3v.glb`, file: "casmvsnet_3v.glb", nv: 3 };
+    }
+
+    function refreshMetricsBadge() {
+      const m = document.getElementById("model").value;
+      const v = getViews();
+      const nv = v <= 2 ? 2 : (v <= 4 ? 3 : 5);
+      const row = (metricsDB.models || {})[`${m}_${nv}v`] || (metricsDB.models || {})[`casmvsnet_${nv}v`];
+      renderMetricsObj(row);
+    }
+
+    function onViewsOrModeChanged() {
+      refreshMetricsBadge();
+      onScanChanged();
+    }
+
+    async function onScanChanged() {
+      const scan = document.getElementById("scanSelect").value;
+      if (!scan) { document.getElementById("scanPreview").style.display = "none"; return; }
+
+      const maxImgs = scanInfoMap[scan] || 49;
+      currentMaxImgs = maxImgs;
+      document.getElementById("maxImgsLabel").textContent = maxImgs;
+      document.getElementById("viewsSlider").max = maxImgs;
+      document.getElementById("viewsInput").max = maxImgs;
+      document.getElementById("btnAllViews").textContent = `Tất cả (${maxImgs})`;
+      const v = getViews();
+      syncViews(v, false);
+
+      const mode = document.getElementById("samplingMode").value;
+      const queryMode = mode === "custom" ? "optimal" : mode;
+      try {
+        const res = await fetch(`${API}/api/scans/${scan}/images?views=${v}&mode=${queryMode}`).then(r => r.json());
+        allScanImages = res.all_names || [];
+        selectedScanImages = new Set(res.selected_names || []);
+        if (allScanImages.length === 0) { document.getElementById("scanPreview").style.display = "none"; return; }
+        renderScanStrip(scan, res.total_images);
+      } catch (e) {
+        document.getElementById("scanPreview").style.display = "none";
+      }
+    }
+
+    function renderScanStrip(scan, total) {
+      const strip = document.getElementById("scanPreview");
+      strip.style.display = "flex";
+      // Show selected cameras first (up to 24 visible thumbnails so page stays super snappy even at 49 views)
+      const ordered = [...new Set([...selectedScanImages, ...allScanImages])].slice(0, 24);
+      const maxViews = getViews();
+      strip.innerHTML =
+        `<span style="font-size:12px;color:#8b949e;white-space:nowrap;"><b>${scan}</b> · đã chọn <b>${selectedScanImages.size}/${maxViews}</b> ảnh (tổng ${total}):</span>` +
+        ordered.map(name => {
+          const on = selectedScanImages.has(name);
+          const camNum = parseInt(name.replace(/\D/g, ""), 10);
+          const border = on ? "2px solid #58a6ff" : "1px solid #30363d";
+          const opacity = on ? "1" : "0.42";
+          return `<div class="thumb-wrap" onclick="toggleScanImg('${scan}', ${total}, '${name}')">
+            <img src="/dtu_data/${scan}/images/${name}" style="border:${border};opacity:${opacity};" />
+            <span class="thumb-tag">#${camNum}</span>
+          </div>`;
+        }).join("");
+    }
+
+    function toggleScanImg(scan, total, name) {
+      const maxViews = getViews();
+      if (selectedScanImages.has(name)) {
+        selectedScanImages.delete(name);
+      } else if (selectedScanImages.size < maxViews) {
+        selectedScanImages.add(name);
+      } else {
+        statusEl.textContent = `Đang chọn ${maxViews} ảnh — kéo thanh tăng số ảnh hoặc bỏ chọn 1 ảnh viền xanh trước!`;
+        return;
+      }
+      document.getElementById("samplingMode").value = "custom";
+      renderScanStrip(scan, total);
+    }
+
+    function loadFallback(reason) {
+      if (activeTimer) { clearInterval(activeTimer); activeTimer = null; }
+      setBusy(false, "🚀 Dựng Scan DTU");
+      const m = document.getElementById("model").value;
+      const v = getViews();
+      const picked = pickSafeFallbackUrl(m, v);
+      mv.src = `${picked.url}?t=${Date.now()}`;
+      setStepVisuals(`/fallback/vis_${picked.nv}v`, []);
+      resetCam();
+      badgeEl.textContent = `DTU Nhanh (${picked.nv} ảnh)`;
+      badgeEl.className = "badge live";
+      statusEl.textContent = reason || `Đang xem nhanh mô hình DTU thật (${picked.file}).`;
+      refreshMetricsBadge();
+    }
+
+    async function runSelectedScan() {
+      const scan = document.getElementById("scanSelect").value;
+      const views = getViews();
+      const mode = document.getElementById("samplingMode").value;
+      const completion = document.getElementById("completionMode").value;
+      if (!scan) { loadFallback("Chưa có scan DTU để chạy."); return; }
+
+      const imgs = [...selectedScanImages];
+      if (mode === "custom" && imgs.length < 2) {
+        statusEl.textContent = "Hãy chọn ít nhất 2 ảnh trên thanh preview!";
+        return;
+      }
+
+      const started = Date.now();
+      setBusy(true, "⏳ Đang dựng 0s...");
+      tickTimer = setInterval(() => {
+        const s = Math.floor((Date.now() - started) / 1000);
+        btnRunScan.textContent = `⏳ Đang dựng ${s}s...`;
+      }, 1000);
+
+      const fd = new FormData();
+      fd.append("scan", scan);
+      fd.append("model", document.getElementById("model").value);
+      fd.append("views", String(views));
+      fd.append("sampling", mode);
+      fd.append("completion", completion);
+      fd.append("image_names", imgs.join(","));
+
+      let liveVisLoaded = false;
+      statusEl.textContent = `Đang gửi ${scan} (${views} ảnh · ${mode} · ${completion}) vào CasMVSNet trên RTX 3050...`;
+      try {
+        const res = await fetch(`${API}/api/reconstruct_scan`, { method: "POST", body: fd });
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const { job_id } = await res.json();
+
+        if (activeTimer) clearInterval(activeTimer);
+        activeTimer = setInterval(async () => {
+          if (Date.now() - started > 300000) {
+            loadFallback("Quá thời gian chờ 300s -> đã chuyển sang cảnh DTU nhanh.");
+            return;
+          }
+          try {
+            const r = await fetch(`${API}/api/jobs/${job_id}`).then(x => x.json());
+            statusEl.textContent = `${r.stage}: ${r.message || ""}`;
+            // Load Step 1-3 visuals LIVE as soon as depth & probability maps finish!
+            if (r.vis_base && !liveVisLoaded && r.stage === "convert_glb") {
+              liveVisLoaded = true;
+              setStepVisuals(r.vis_base, []);
+            }
+            if (String(r.stage || "").startsWith("done") || r.stage === "error") {
+              clearInterval(activeTimer);
+              activeTimer = null;
+              setBusy(false, "🚀 Dựng Scan DTU");
+              badgeEl.textContent = r.fallback ? "DTU Dự phòng" : `${scan} · ${views} ảnh (${completion})`;
+              badgeEl.className = r.fallback ? "badge" : "badge live";
+              if (r.metrics) renderMetricsObj(r.metrics);
+              if (r.vis_base) setStepVisuals(r.vis_base, r.vis_entries || []);
+              mv.src = `${API}${r.glb_url || `/jobs/${job_id}/result.glb`}?t=${Date.now()}`;
+              resetCam();
+            }
+          } catch (pollErr) {
+            loadFallback("Mất kết nối polling -> đã chuyển sang DTU dự phòng.");
+          }
+        }, 1500);
+      } catch (err) {
+        loadFallback("Lỗi khi gửi scan DTU -> đã chuyển sang DTU dự phòng.");
+      }
+    }
+
+    function onFilesSelected() {
+      const n = document.getElementById("picker").files.length;
+      document.getElementById("pickerLabel").textContent = `📷 Ảnh ngoài (${n})`;
+    }
+
+    async function compressImage(file, maxSide = 1280) {
+      const bmp = await createImageBitmap(file);
+      const ratio = Math.min(1, maxSide / Math.max(bmp.width, bmp.height));
+      const canvas = document.createElement("canvas");
+      canvas.width = Math.round(bmp.width * ratio);
+      canvas.height = Math.round(bmp.height * ratio);
+      canvas.getContext("2d").drawImage(bmp, 0, 0, canvas.width, canvas.height);
+      bmp.close();
+      return new Promise(res => canvas.toBlob(b => res(b), "image/jpeg", 0.82));
+    }
+
+    async function startJob() {
+      const files = [...document.getElementById("picker").files];
+      if (files.length < 2) {
+        loadFallback("Cần ít nhất 2 ảnh ngoài -> tự chuyển sang cảnh DTU nhanh.");
+        return;
+      }
+
+      setBusy(true);
+      statusEl.textContent = `Đang nén & tải ${Math.min(files.length, 16)} ảnh lên server...`;
+      try {
+        const fd = new FormData();
+        fd.append("model", document.getElementById("model").value);
+        fd.append("views", String(getViews()));
+        for (const f of files.slice(0, 16)) {
+          const small = await compressImage(f);
+          fd.append("files", small, f.name);
+        }
+
+        const res = await fetch(`${API}/api/reconstruct`, { method: "POST", body: fd });
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const { job_id } = await res.json();
+        const started = Date.now();
+
+        if (activeTimer) clearInterval(activeTimer);
+        activeTimer = setInterval(async () => {
+          if (Date.now() - started > 240000) {
+            loadFallback("Quá thời gian chờ -> đã bật DTU dự phòng.");
+            return;
+          }
+          try {
+            const r = await fetch(`${API}/api/jobs/${job_id}`).then(x => x.json());
+            statusEl.textContent = `${r.stage}: ${r.message || ""}`;
+            if (String(r.stage || "").startsWith("done") || r.stage === "error") {
+              clearInterval(activeTimer);
+              activeTimer = null;
+              setBusy(false, "🚀 Dựng Scan DTU");
+              badgeEl.textContent = r.fallback ? "DTU Dự phòng" : "Ảnh thực tế (Visual)";
+              badgeEl.className = r.fallback ? "badge" : "badge live";
+              mv.src = `${API}${r.glb_url || `/jobs/${job_id}/result.glb`}?t=${Date.now()}`;
+              resetCam();
+            }
+          } catch (pollErr) {
+            loadFallback("Mất kết nối polling -> đã chuyển sang DTU dự phòng.");
+          }
+        }, 2000);
+      } catch (err) {
+        loadFallback("Lỗi mạng/tunnel khi upload -> đã chuyển sang DTU dự phòng.");
+      }
+    }
+
+    initApp();
+  </script>
+</body>
+</html>
