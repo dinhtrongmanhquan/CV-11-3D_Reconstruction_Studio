@@ -3,6 +3,9 @@
 from __future__ import annotations
 
 import json
+import os
+import tempfile
+import threading
 import time
 import uuid
 from pathlib import Path
@@ -15,6 +18,7 @@ class JobManager:
     def __init__(self, jobs_dir: Path = JOBS_DIR) -> None:
         self.jobs_dir = jobs_dir
         self.jobs_dir.mkdir(parents=True, exist_ok=True)
+        self._lock = threading.RLock()
 
     def create_job(
         self,
@@ -52,17 +56,33 @@ class JobManager:
         st_path = self.status_path(job_id)
         st_path.parent.mkdir(parents=True, exist_ok=True)
         payload["updated_at"] = time.strftime("%Y-%m-%d %H:%M:%S")
-        tmp = st_path.with_suffix(".tmp")
-        tmp.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
-        tmp.replace(st_path)
+        with self._lock:
+            tmp_name: str | None = None
+            try:
+                with tempfile.NamedTemporaryFile(
+                    "w",
+                    encoding="utf-8",
+                    dir=str(st_path.parent),
+                    prefix=".status_",
+                    suffix=".tmp",
+                    delete=False,
+                ) as tf:
+                    json.dump(payload, tf, ensure_ascii=False, indent=2)
+                    tmp_name = tf.name
+                os.replace(tmp_name, st_path)
+            except Exception:
+                if tmp_name:
+                    Path(tmp_name).unlink(missing_ok=True)
+                raise
 
     def update_status(self, job_id: str, **updates: Any) -> dict[str, Any]:
-        cur = self.get_status(job_id)
-        if cur.get("stage") == "not_found":
-            cur = {"job_id": job_id}
-        cur.update(updates)
-        self.write_status(job_id, cur)
-        return cur
+        with self._lock:
+            cur = self.get_status(job_id)
+            if cur.get("stage") == "not_found":
+                cur = {"job_id": job_id}
+            cur.update(updates)
+            self.write_status(job_id, cur)
+            return cur
 
     def get_status(self, job_id: str) -> dict[str, Any]:
         st_path = self.status_path(job_id)

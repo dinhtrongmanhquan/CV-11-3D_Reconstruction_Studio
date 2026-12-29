@@ -197,19 +197,31 @@ def _depth_to_oriented_points(
 
 
 def _compute_upright_rotation(extrinsics_list: list[np.ndarray]) -> np.ndarray:
+    if not extrinsics_list:
+        return np.eye(3, dtype=np.float64)
     ups, fwds = [], []
     for ext in extrinsics_list:
-        R = ext[:3, :3]
+        R = np.asarray(ext[:3, :3], dtype=np.float64)
         ups.append(-R[1, :])
         fwds.append(R[2, :])
     mean_up = np.mean(ups, axis=0)
-    mean_up /= max(float(np.linalg.norm(mean_up)), 1e-8)
+    if float(np.linalg.norm(mean_up)) < 1e-5:
+        mean_up = ups[0] if float(np.linalg.norm(ups[0])) >= 1e-5 else np.array([0.0, 1.0, 0.0], dtype=np.float64)
+    mean_up = mean_up / max(float(np.linalg.norm(mean_up)), 1e-8)
+
     z_axis = -np.mean(fwds, axis=0)
-    z_axis /= max(float(np.linalg.norm(z_axis)), 1e-8)
-    y_axis = mean_up - np.dot(mean_up, z_axis) * z_axis
-    y_axis /= max(float(np.linalg.norm(y_axis)), 1e-8)
+    if float(np.linalg.norm(z_axis)) < 1e-5:
+        z_axis = -fwds[0] if float(np.linalg.norm(fwds[0])) >= 1e-5 else np.array([0.0, 0.0, 1.0], dtype=np.float64)
+    z_axis = z_axis / max(float(np.linalg.norm(z_axis)), 1e-8)
+
+    y_axis = mean_up - float(np.dot(mean_up, z_axis)) * z_axis
+    if float(np.linalg.norm(y_axis)) < 1e-5:
+        fb = np.array([0.0, 1.0, 0.0], dtype=np.float64) if abs(float(z_axis[1])) < 0.9 else np.array([1.0, 0.0, 0.0], dtype=np.float64)
+        y_axis = fb - float(np.dot(fb, z_axis)) * z_axis
+    y_axis = y_axis / max(float(np.linalg.norm(y_axis)), 1e-8)
+
     x_axis = np.cross(y_axis, z_axis)
-    x_axis /= max(float(np.linalg.norm(x_axis)), 1e-8)
+    x_axis = x_axis / max(float(np.linalg.norm(x_axis)), 1e-8)
     return np.vstack([x_axis, y_axis, z_axis])
 
 
@@ -772,6 +784,9 @@ def reconstruct_mesh_from_sparse(
         pcd.normals = o3d.utility.Vector3dVector(obs_norms)
         pcd.colors = o3d.utility.Vector3dVector(obs_cols)
 
+    if len(obs_pts) < 50:
+        raise RuntimeError(f"Quá ít điểm 3D còn lại sau khi lọc nhiễu ({len(obs_pts)})")
+
     if save_ply is not None:
         save_ply.parent.mkdir(parents=True, exist_ok=True)
         o3d.io.write_point_cloud(str(save_ply), pcd)
@@ -794,6 +809,8 @@ def reconstruct_mesh_from_sparse(
         o3d_mesh, _ = o3d.geometry.TriangleMesh.create_from_point_cloud_poisson(
             pcd_full, depth=poisson_depth, scale=1.08, linear_fit=True
         )
+        if len(o3d_mesh.vertices) == 0 or len(o3d_mesh.triangles) == 0:
+            raise RuntimeError("Screened Poisson không tạo được lưới 3D hợp lệ")
         tree_sup = cKDTree(all_support_pts)
         dists, _ = tree_sup.query(np.asarray(o3d_mesh.vertices), k=1, workers=-1)
         o3d_mesh.remove_vertices_by_mask(dists > 24.0)
@@ -802,6 +819,9 @@ def reconstruct_mesh_from_sparse(
         o3d_mesh, densities = o3d.geometry.TriangleMesh.create_from_point_cloud_poisson(
             pcd, depth=poisson_depth, scale=1.05, linear_fit=True
         )
+        n_verts = len(o3d_mesh.vertices)
+        if n_verts == 0 or len(o3d_mesh.triangles) == 0:
+            raise RuntimeError("Screened Poisson không tạo được lưới 3D hợp lệ")
         # Trim extrapolated Poisson balloons cleanly without punching interior Swiss-cheese pinholes!
         if completion == "clean_smooth":
             bridge_mm = 7.5 if n_views <= 5 else 6.5
@@ -809,28 +829,29 @@ def reconstruct_mesh_from_sparse(
             tree_obs = cKDTree(obs_pts)
             dists, _ = tree_obs.query(np.asarray(o3d_mesh.vertices), k=1, workers=-1)
             # Drop only low-density boundary fringes, NEVER interior observed triangles!
-            low_dens = (dens_arr < float(np.percentile(dens_arr, 3.0))) & (dists > 3.2) if len(dens_arr) == len(o3d_mesh.vertices) else np.zeros(len(o3d_mesh.vertices), dtype=bool)
+            low_dens = (dens_arr < float(np.percentile(dens_arr, 3.0))) & (dists > 3.2) if (len(dens_arr) > 0 and len(dens_arr) == n_verts) else np.zeros(n_verts, dtype=bool)
         elif completion in ("clean_strict", "strict"):
             bridge_mm = 7.5 if n_views <= 5 else 6.0
             dens_arr = np.asarray(densities)
             tree_obs = cKDTree(obs_pts)
             dists, _ = tree_obs.query(np.asarray(o3d_mesh.vertices), k=1, workers=-1)
-            low_dens = (dens_arr < float(np.percentile(dens_arr, 4.0))) if len(dens_arr) == len(o3d_mesh.vertices) else np.zeros(len(o3d_mesh.vertices), dtype=bool)
+            low_dens = (dens_arr < float(np.percentile(dens_arr, 4.0))) if (len(dens_arr) > 0 and len(dens_arr) == n_verts) else np.zeros(n_verts, dtype=bool)
         else:
             bridge_mm = 16.0 if n_views <= 3 else (12.0 if n_views <= 10 else 9.0)
             tree_obs = cKDTree(obs_pts)
             dists, _ = tree_obs.query(np.asarray(o3d_mesh.vertices), k=1, workers=-1)
-            low_dens = np.zeros(len(o3d_mesh.vertices), dtype=bool)
+            low_dens = np.zeros(n_verts, dtype=bool)
         o3d_mesh.remove_vertices_by_mask((dists > bridge_mm) | low_dens)
         o3d_mesh.remove_unreferenced_vertices()
 
-    # Keep dominant connected component(s) cleanly — drop tiny stray fragments while preserving multi-object scenes
+    # Keep dominant connected component(s) cleanly — never wipe out the largest component even if < 350 triangles!
     tc, cn, _ = o3d_mesh.cluster_connected_triangles()
     tc, cn = np.asarray(tc), np.asarray(cn)
     if len(cn) > 0:
         max_tris = int(np.max(cn))
         thresh_ratio = 0.22 if isolate_target else 0.04
-        keep_clusters = set(np.where(cn >= max(350, int(thresh_ratio * max_tris)))[0].tolist())
+        min_keep = min(max_tris, max(350, int(thresh_ratio * max_tris)))
+        keep_clusters = set(np.where(cn >= max(1, min_keep))[0].tolist())
         o3d_mesh.remove_triangles_by_mask(np.array([c not in keep_clusters for c in tc], dtype=bool))
         o3d_mesh.remove_unreferenced_vertices()
 

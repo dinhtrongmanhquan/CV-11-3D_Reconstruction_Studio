@@ -56,12 +56,26 @@ def score_candidate_frames(
 
         img = cv2.imread(fm["path"])
         mask = cv2.imread(srec["object_mask_path"], cv2.IMREAD_GRAYSCALE)
+        if img is None:
+            scored.append({
+                "frame_idx": fidx,
+                "timestamp_sec": fm["timestamp_sec"],
+                "filename": fm["filename"],
+                "usable": False,
+                "reject_reason": "unreadable_frame",
+                "quality_score": 0.0,
+                "sharpness": 0.0,
+                "area_ratio": 0.0,
+                "occluded": True,
+            })
+            continue
         h, w = img.shape[:2]
         gray = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
 
         # Sharpness evaluated specifically inside the object bbox (ignores intentional background bokeh!)
         x1, y1, x2, y2 = srec["bbox_px"]
-        crop_gray = gray[max(0, y1):min(h, y2), max(0, x1):min(w, x2)]
+        bx1, by1, bx2, by2 = max(0, x1), max(0, y1), min(w, x2), min(h, y2)
+        crop_gray = gray[by1:by2, bx1:bx2]
         if crop_gray.size < 64:
             crop_gray = gray
         lap_var = float(cv2.Laplacian(crop_gray, cv2.CV_64F).var())
@@ -82,7 +96,9 @@ def score_candidate_frames(
 
         dhash = _dhash_64(crop_gray)
         # Compact viewpoint feature vector (normalized 16x16 masked RGB)
-        crop_bgr = img[max(0, y1):min(h, y2), max(0, x1):min(w, x2)]
+        crop_bgr = img[by1:by2, bx1:bx2]
+        if crop_bgr.size == 0:
+            crop_bgr = img
         vfeat = cv2.resize(crop_bgr, (16, 16), interpolation=cv2.INTER_AREA).astype(np.float32).reshape(-1)
         vfeat /= max(float(np.linalg.norm(vfeat)), 1e-6)
 

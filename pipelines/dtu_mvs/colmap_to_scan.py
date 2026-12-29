@@ -24,7 +24,11 @@ from PIL import Image
 
 
 def _qvec2rotmat(qvec: np.ndarray) -> np.ndarray:
-    w, x, y, z = qvec
+    q = np.asarray(qvec, dtype=np.float64)
+    nrm = float(np.linalg.norm(q))
+    if nrm < 1e-12:
+        return np.eye(3, dtype=np.float64)
+    w, x, y, z = q / nrm
     return np.array([
         [1 - 2 * y * y - 2 * z * z, 2 * x * y - 2 * z * w, 2 * x * z + 2 * y * w],
         [2 * x * y + 2 * z * w, 1 - 2 * x * x - 2 * z * z, 2 * y * z - 2 * x * w],
@@ -43,10 +47,10 @@ def _read_cameras_txt(path: Path) -> dict[int, dict]:
         model = toks[1]
         w, h = int(toks[2]), int(toks[3])
         params = [float(x) for x in toks[4:]]
-        if model in ("SIMPLE_PINHOLE", "SIMPLE_RADIAL", "RADIAL"):
+        if model in ("SIMPLE_PINHOLE", "SIMPLE_RADIAL", "RADIAL", "SIMPLE_RADIAL_FISHEYE", "RADIAL_FISHEYE"):
             fx = fy = params[0]
             cx, cy = params[1], params[2]
-        elif model in ("PINHOLE", "OPENCV", "OPENCV_FISHEYE", "FULL_OPENCV"):
+        elif model in ("PINHOLE", "OPENCV", "OPENCV_FISHEYE", "FULL_OPENCV", "THIN_PRISM_FISHEYE", "FOV"):
             fx, fy, cx, cy = params[0], params[1], params[2], params[3]
         else:
             fx = fy = params[0]
@@ -57,10 +61,14 @@ def _read_cameras_txt(path: Path) -> dict[int, dict]:
 
 
 def _read_images_txt(path: Path) -> list[dict]:
-    lines = [ln.strip() for ln in path.read_text(encoding="utf-8").splitlines() if ln.strip() and not ln.startswith("#")]
+    # Preserve blank lines after image header lines (COLMAP writes an empty 2nd line when an image has 0 keypoints!)
+    lines = [ln.strip() for ln in path.read_text(encoding="utf-8").splitlines() if not ln.strip().startswith("#")]
     images = []
     i = 0
     while i < len(lines):
+        if not lines[i]:
+            i += 1
+            continue
         toks = lines[i].split()
         img_id = int(toks[0])
         qvec = np.array([float(x) for x in toks[1:5]], dtype=np.float64)
@@ -131,10 +139,22 @@ def convert_colmap_txt_to_scan(
     out_cam_dir.mkdir(parents=True, exist_ok=True)
 
     valid_records = []
-    for idx, im in enumerate(images):
+    for im in images:
         src_img = images_dir / im["name"]
         if not src_img.exists():
             continue
+        out_idx = len(valid_records)
+        # Save as standard JPEG with contiguous 8-digit indices matching pair.txt!
+        dst_img = out_img_dir / f"{out_idx:08d}.jpg"
+        try:
+            with Image.open(src_img) as pil_im:
+                pil_rgb = pil_im.convert("RGB")
+                w_act, h_act = pil_rgb.size
+                pil_rgb.save(dst_img, quality=95)
+        except Exception:
+            dst_img.unlink(missing_ok=True)
+            continue
+
         cam = cams[im["cam_id"]]
         R = im["R"]
         t = im["t"] * scene_scale
@@ -159,13 +179,6 @@ def convert_colmap_txt_to_scan(
             d_min, d_max = 425.0, 935.0
         d_interval = (d_max - d_min) / (max_d * 1.06)
 
-        # Save as standard JPEG with 8-digit name
-        dst_img = out_img_dir / f"{idx:08d}.jpg"
-        with Image.open(src_img) as pil_im:
-            pil_rgb = pil_im.convert("RGB")
-            w_act, h_act = pil_rgb.size
-            pil_rgb.save(dst_img, quality=95)
-
         K = cam["K"].copy()
         if w_act != cam["width"] or h_act != cam["height"]:
             K[0, :] *= w_act / max(cam["width"], 1)
@@ -180,9 +193,9 @@ def convert_colmap_txt_to_scan(
             "",
             f"{d_min:.6f} {d_interval:.6f} {max_d} {d_max:.6f}",
         ]
-        (out_cam_dir / f"{idx:08d}_cam.txt").write_text("\n".join(cam_txt) + "\n", encoding="utf-8")
+        (out_cam_dir / f"{out_idx:08d}_cam.txt").write_text("\n".join(cam_txt) + "\n", encoding="utf-8")
         valid_records.append({
-            "idx": idx,
+            "idx": out_idx,
             "orig_name": im["name"],
             "d_min": round(d_min, 2),
             "d_max": round(d_max, 2),

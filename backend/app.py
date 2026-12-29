@@ -24,6 +24,7 @@ from fastapi.staticfiles import StaticFiles
 
 from core.config import (
     BASE_DIR,
+    BUDGET,
     CASMVS_CKPT,
     DATASETS_DIR,
     DTU_TEST_DIR,
@@ -40,6 +41,7 @@ from core.config import (
 )
 from core.gpu_scheduler import GPU_SCHEDULER
 from core.job_manager import JOB_MANAGER
+from core.storage import UploadTooLargeError, save_upload_bounded
 from pipelines.dtu_mvs.dtu_official_loader import (
     list_all_119_dtu_scenes,
     materialize_official_scan_dir,
@@ -455,15 +457,18 @@ async def inspect_uploaded_images(files: list[UploadFile] = File(...)):
     tmp_dir = JOBS_DIR / tmp_id
     tmp_dir.mkdir(parents=True, exist_ok=True)
     paths: list[Path] = []
+    max_img_bytes = 15 * 1024 * 1024
     try:
-        for i, f in enumerate(files[:49]):
-            data = await f.read()
-            if data:
-                ext = Path(f.filename or f"{i:04d}.jpg").suffix.lower() or ".jpg"
-                p = tmp_dir / f"{i:04d}_{Path(f.filename or 'img').stem[:20]}{ext}"
-                p.write_bytes(data)
+        for i, f in enumerate(files[: BUDGET.max_upload_images]):
+            ext = Path(f.filename or f"{i:04d}.jpg").suffix.lower() or ".jpg"
+            stem = re.sub(r"[^A-Za-z0-9_\-]", "_", Path(f.filename or "img").stem)[:20] or "img"
+            p = tmp_dir / f"{i:04d}_{stem}{ext}"
+            written = await save_upload_bounded(f, p, max_bytes=max_img_bytes)
+            if written > 0:
                 paths.append(p)
         report = inspect_image_set(paths)
+    except UploadTooLargeError as exc:
+        return JSONResponse({"error": str(exc)}, status_code=413)
     finally:
         shutil.rmtree(tmp_dir, ignore_errors=True)
     return report
@@ -577,12 +582,16 @@ async def reconstruct(
     img_dir.mkdir(parents=True, exist_ok=True)
 
     saved_paths: list[Path] = []
-    for f in files[:49]:
-        data = await f.read()
-        if 0 < len(data) <= 15 * 1024 * 1024:
+    max_img_bytes = 15 * 1024 * 1024
+    try:
+        for f in files[:49]:
             dst = img_dir / f"{len(saved_paths):04d}.jpg"
-            dst.write_bytes(data)
-            saved_paths.append(dst)
+            written = await save_upload_bounded(f, dst, max_bytes=max_img_bytes)
+            if written > 0:
+                saved_paths.append(dst)
+    except UploadTooLargeError as exc:
+        shutil.rmtree(job_dir, ignore_errors=True)
+        return JSONResponse({"error": str(exc)}, status_code=413)
 
     quality = inspect_image_set(saved_paths) if saved_paths else {"valid_images": 0, "warnings": ["Không có ảnh hợp lệ"]}
 

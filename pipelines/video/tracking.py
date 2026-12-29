@@ -134,6 +134,8 @@ def track_selected_object(
     is_coco_target = target_cls not in ("salient_object", "custom_clicked_object")
 
     anchor_img = cv2.imread(frames_meta[anchor_idx]["path"])
+    if anchor_img is None:
+        raise FileNotFoundError(f"Unreadable anchor frame: {frames_meta[anchor_idx]['path']}")
     h, w = anchor_img.shape[:2]
     anchor_mask = cv2.imread(selection["mask_path"], cv2.IMREAD_GRAYSCALE)
     if anchor_mask is None or anchor_mask.shape[:2] != (h, w):
@@ -152,6 +154,9 @@ def track_selected_object(
         for f in frames_meta:
             fidx = int(f["frame_idx"])
             im = cv2.imread(f["path"])
+            if im is None:
+                yolo_per_frame[fidx] = []
+                continue
             preds = model.predict(im, conf=0.18, imgsz=640, verbose=False)
             cand_list = []
             if preds and len(preds) > 0 and preds[0].boxes is not None:
@@ -193,6 +198,23 @@ def track_selected_object(
 
         for fidx in indices:
             im = cv2.imread(frames_meta[fidx]["path"])
+            if im is None:
+                lost_streak += 1
+                results_by_idx[fidx] = {
+                    "frame_idx": fidx,
+                    "timestamp_sec": frames_meta[fidx]["timestamp_sec"],
+                    "frame_file": frames_meta[fidx]["filename"],
+                    "track_id": track_id,
+                    "status": "lost",
+                    "confidence": 0.0,
+                    "bbox_px": None,
+                    "bbox_norm": None,
+                    "area_ratio": 0.0,
+                    "occluded": True,
+                    "source": "unreadable_frame",
+                    "raw_mask_path": None,
+                }
+                continue
             pred_box = [
                 int(np.clip(prev_bbox[0] + prev_vel[0], 0, w - 2)),
                 int(np.clip(prev_bbox[1] + prev_vel[1], 0, h - 2)),
@@ -321,6 +343,8 @@ def track_selected_object(
     tiles = []
     for i in sample_idxs:
         im = cv2.imread(frames_meta[i]["path"])
+        if im is None:
+            im = np.zeros((220, 320, 3), dtype=np.uint8)
         rec = ordered[i]
         if rec["bbox_px"] is not None:
             col = (80, 225, 110) if rec["status"] == "tracked" else (35, 170, 245)

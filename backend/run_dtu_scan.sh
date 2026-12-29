@@ -11,7 +11,8 @@ IMAGE_IDS="${7:-}"
 ISOLATE_TARGET="${8:-0}"          # 0 = keep full DTU multi-object scene | 1 = RANSAC table & DBSCAN single-target isolation
 CUSTOM_SCAN_DIR="${9:-}"
 
-PROJECT_ROOT="/home/msi13/cv11_solo"
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+PROJECT_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
 if [ -n "$CUSTOM_SCAN_DIR" ] && [ -d "$CUSTOM_SCAN_DIR" ]; then
   SCAN_DIR="$CUSTOM_SCAN_DIR"
 else
@@ -20,12 +21,14 @@ fi
 STATUS="$JOB_DIR/status.json"
 VIS_DIR="$JOB_DIR/vis"
 JOB_ID="$(basename "$JOB_DIR")"
-WEB_PY="/home/msi13/cv11_envs/web_3d/bin/python"
-CAS_PY="/home/msi13/cv11_envs/casmvs_pt/bin/python"
-CAS_CKPT="$PROJECT_ROOT/checkpoints/casmvsnet_dtu.ckpt"
-CAS_FT_CKPT="$PROJECT_ROOT/checkpoints/casmvsnet_iterative_best.ckpt"
-REFINER_CKPT="$PROJECT_ROOT/checkpoints/depth_refiner_best.ckpt"
-MVSNET_CKPT="$PROJECT_ROOT/checkpoints/mvsnet_sparse_finetuned.ckpt"
+WEB_PY="${WEB_PY:-$HOME/cv11_envs/web_3d/bin/python}"
+[ -x "$WEB_PY" ] || WEB_PY="$(command -v python3)"
+CAS_PY="${CAS_PY:-$HOME/cv11_envs/casmvs_pt/bin/python}"
+[ -x "$CAS_PY" ] || CAS_PY="$WEB_PY"
+CAS_CKPT="${CAS_CKPT:-$PROJECT_ROOT/checkpoints/casmvsnet_dtu.ckpt}"
+CAS_FT_CKPT="${CAS_FT_CKPT:-$PROJECT_ROOT/checkpoints/casmvsnet_iterative_best.ckpt}"
+REFINER_CKPT="${REFINER_CKPT:-$PROJECT_ROOT/checkpoints/depth_refiner_best.ckpt}"
+MVSNET_CKPT="${MVSNET_CKPT:-$PROJECT_ROOT/checkpoints/mvsnet_sparse_finetuned.ckpt}"
 
 export TORCH_HOME="$PROJECT_ROOT/_cache/torch"
 export HF_HOME="$PROJECT_ROOT/_cache/hf"
@@ -34,23 +37,44 @@ export PYTORCH_CUDA_ALLOC_CONF="expandable_segments:True,max_split_size_mb:128"
 
 mkdir -p "$VIS_DIR" "$TORCH_HOME" "$MPLCONFIGDIR"
 
+TMP_OUT="/tmp/cv11_sparse_${JOB_ID}"
+cleanup_tmp() {
+  if [ -n "${TMP_OUT:-}" ] && [ -d "$TMP_OUT" ]; then
+    "$WEB_PY" -c 'import shutil, sys; shutil.rmtree(sys.argv[1], ignore_errors=True)' "$TMP_OUT" 2>/dev/null || true
+  fi
+}
+trap cleanup_tmp EXIT
+cleanup_tmp
+mkdir -p "$TMP_OUT"
+
 set_status() {
   "$WEB_PY" - "$STATUS" "$1" "$2" "$3" "/jobs/$JOB_ID/result.glb" "/jobs/$JOB_ID/vis" "${4:-0}" "${5:-25}" <<'PY'
-import json, sys, time
+import json, os, sys, tempfile, time
+from pathlib import Path
 p, st, fb, msg, url, vis_base, vis_ready, prog = sys.argv[1:9]
-payload = {
-    "job_id": p.split("/")[-2],
-    "job_type": "image",
+st_path = Path(p)
+st_path.parent.mkdir(parents=True, exist_ok=True)
+prev = {}
+if st_path.exists():
+    try:
+        prev = json.loads(st_path.read_text(encoding="utf-8"))
+    except Exception:
+        prev = {}
+prev.update({
+    "job_id": st_path.parent.name,
+    "job_type": prev.get("job_type", "image"),
     "stage": st,
     "progress": int(prog),
     "fallback": fb == "true",
     "message": msg,
     "glb_url": url,
-    "vis_base": vis_base if vis_ready == "1" else None,
+    "vis_base": vis_base if vis_ready == "1" else prev.get("vis_base"),
     "updated_at": time.strftime("%Y-%m-%d %H:%M:%S"),
-}
-with open(p, "w", encoding="utf-8") as f:
-    json.dump(payload, f, ensure_ascii=False, indent=2)
+})
+with tempfile.NamedTemporaryFile("w", encoding="utf-8", dir=str(st_path.parent), prefix=".status_", suffix=".tmp", delete=False) as tf:
+    json.dump(prev, tf, ensure_ascii=False, indent=2)
+    tmp_name = tf.name
+os.replace(tmp_name, st_path)
 PY
 }
 
@@ -61,10 +85,6 @@ use_fallback() {
   set_status "done_fallback" "true" "$reason" "0" "100"
   exit 0
 }
-
-TMP_OUT="/tmp/cv11_sparse_${JOB_ID}"
-rm -rf "$TMP_OUT"
-mkdir -p "$TMP_OUT"
 
 set_status "mvs_infer" "false" "Bước 1–2/4: Đang chạy ${MODEL} trên ${SCAN} (${VIEWS} ảnh, ${SAMPLING}) → sinh Depth & Confidence Map..." "0" "30"
 
@@ -107,7 +127,7 @@ else
 fi
 
 if [ $RC -ne 0 ] || [ ! -f "$TMP_OUT/meta.json" ]; then
-  rm -rf "$TMP_OUT"
+  cleanup_tmp
   use_fallback "${MODEL} lỗi trên ${SCAN} -> dùng cảnh DTU dự phòng (xem mvs.log)"
 fi
 
@@ -130,16 +150,23 @@ fi
 "$WEB_PY" "${MESH_ARGS[@]}" > "$JOB_DIR/glb.log" 2>&1
 MRC=$?
 
-rm -rf "$TMP_OUT"
+cleanup_tmp
 
 if [ $MRC -ne 0 ] || [ ! -s "$JOB_DIR/result.glb" ]; then
   use_fallback "Lỗi dựng mesh ${SCAN} -> dùng cảnh DTU dự phòng (xem glb.log)"
 fi
 
 "$WEB_PY" - "$STATUS" "$JOB_DIR/result_meta.json" "$JOB_ID" "$SCAN" "$MODEL" "$VIEWS" "$COMPLETION" <<'PY'
-import json, sys, time
+import json, os, sys, tempfile, time
 from pathlib import Path
 st_path, meta_path, job_id, scan, model, views, comp = sys.argv[1:8]
+st_file = Path(st_path)
+prev = {}
+if st_file.exists():
+    try:
+        prev = json.loads(st_file.read_text(encoding="utf-8"))
+    except Exception:
+        prev = {}
 meta = json.loads(Path(meta_path).read_text(encoding="utf-8")) if Path(meta_path).exists() else {}
 n_used = meta.get("views_used", views)
 sec = meta.get("total_sec", "?")
@@ -147,18 +174,18 @@ err = meta.get("self_consistency_mm", "?")
 hm = meta.get("error_heatmap") or {}
 f2 = hm.get("f_score_2mm_pct")
 f2_txt = f" · F-score@2mm {f2}%" if f2 is not None else ""
-payload = {
+prev.update({
     "job_id": job_id,
-    "job_type": "image",
+    "job_type": prev.get("job_type", "image"),
     "title": f"{scan} [{model}] ({n_used}v · {comp})",
     "stage": "done",
     "progress": 100,
     "fallback": False,
     "glb_url": f"/jobs/{job_id}/result.glb",
     "provenance_glb_url": f"/jobs/{job_id}/result_provenance.glb",
-    "error_heatmap_glb_url": f"/jobs/{job_id}/result_error_heatmap.glb" if (Path(st_path).parent / "result_error_heatmap.glb").exists() else None,
+    "error_heatmap_glb_url": f"/jobs/{job_id}/result_error_heatmap.glb" if (st_file.parent / "result_error_heatmap.glb").exists() else None,
     "pcd_glb_url": f"/jobs/{job_id}/result_pcd.glb",
-    "cameras_url": f"/jobs/{job_id}/cameras_3d.json" if (Path(st_path).parent / "cameras_3d.json").exists() else None,
+    "cameras_url": f"/jobs/{job_id}/cameras_3d.json" if (st_file.parent / "cameras_3d.json").exists() else None,
     "obj_url": f"/jobs/{job_id}/result.obj",
     "ply_url": f"/jobs/{job_id}/result.ply",
     "vis_base": f"/jobs/{job_id}/vis",
@@ -172,6 +199,9 @@ payload = {
     "message": f"Hoàn tất {scan} [{model}] ({n_used} ảnh · {comp}) trong {sec}s · sai số {err} mm{f2_txt}",
     "metrics": meta,
     "updated_at": time.strftime("%Y-%m-%d %H:%M:%S"),
-}
-Path(st_path).write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
+})
+with tempfile.NamedTemporaryFile("w", encoding="utf-8", dir=str(st_file.parent), prefix=".status_", suffix=".tmp", delete=False) as tf:
+    json.dump(prev, tf, ensure_ascii=False, indent=2)
+    tmp_name = tf.name
+os.replace(tmp_name, st_file)
 PY

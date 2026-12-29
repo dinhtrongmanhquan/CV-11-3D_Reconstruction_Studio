@@ -56,6 +56,20 @@ def refine_and_export_masks(
 
         img_bgr = cv2.imread(frames_meta[fidx]["path"])
         raw_m = cv2.imread(raw_p, cv2.IMREAD_GRAYSCALE)
+        if img_bgr is None or raw_m is None:
+            seg_records.append({
+                "frame_idx": fidx,
+                "status": "lost",
+                "track_id": rec["track_id"],
+                "confidence": 0.0,
+                "bbox_px": None,
+                "object_mask_path": None,
+                "background_mask_path": None,
+                "isolated_rgb_path": None,
+                "area_ratio": 0.0,
+                "edge_score": 0.0,
+            })
+            continue
         h, w = img_bgr.shape[:2]
         if raw_m.shape[:2] != (h, w):
             raw_m = cv2.resize(raw_m, (w, h), interpolation=cv2.INTER_NEAREST)
@@ -71,6 +85,8 @@ def refine_and_export_masks(
             for lid in range(1, num_labels):
                 if stats[lid, cv2.CC_STAT_AREA] >= max(120, int(0.15 * max_area)):
                     keep[labels == lid] = 255
+            if not np.any(keep):
+                keep[labels == (1 + int(np.argmax(areas)))] = 255
             m = keep
         if edge_margin_px > 0:
             m = cv2.dilate(m, kernel_dilate, iterations=1)
@@ -97,7 +113,7 @@ def refine_and_export_masks(
         cv2.imwrite(str(iso_path), iso, [int(cv2.IMWRITE_JPEG_QUALITY), 90])
 
         ys, xs = np.where(m > 0)
-        bbox = [int(xs.min()), int(ys.min()), int(xs.max()), int(ys.max())] if len(xs) > 0 else rec["bbox_px"]
+        bbox = [int(xs.min()), int(ys.min()), min(w, int(xs.max()) + 1), min(h, int(ys.max()) + 1)] if len(xs) > 0 else rec["bbox_px"]
 
         seg_records.append({
             "frame_idx": fidx,

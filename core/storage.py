@@ -64,6 +64,39 @@ def get_storage_stats(force_refresh: bool = False) -> dict[str, Any]:
     return dict(stats)
 
 
+class UploadTooLargeError(ValueError):
+    """Raised when a streamed upload exceeds its configured byte ceiling."""
+
+
+async def save_upload_bounded(
+    upload: Any,
+    dst: Path,
+    max_bytes: int,
+    chunk_size: int = 1024 * 1024,
+) -> int:
+    """Stream an UploadFile to disk in bounded chunks, aborting immediately if `max_bytes` is exceeded."""
+    dst.parent.mkdir(parents=True, exist_ok=True)
+    total = 0
+    try:
+        with dst.open("wb") as out_f:
+            while True:
+                chunk = await upload.read(chunk_size)
+                if not chunk:
+                    break
+                total += len(chunk)
+                if total > max_bytes:
+                    raise UploadTooLargeError(
+                        f"Tệp tải lên vượt quá giới hạn {round(max_bytes / (1024 * 1024), 1)} MB"
+                    )
+                out_f.write(chunk)
+    except Exception:
+        dst.unlink(missing_ok=True)
+        raise
+    if total == 0:
+        dst.unlink(missing_ok=True)
+    return total
+
+
 def cleanup_old_jobs(keep_latest: int = BUDGET.max_kept_jobs, exclude_ids: set[str] | None = None) -> dict[str, Any]:
     """Delete oldest job folders beyond `keep_latest` safely without touching datasets or checkpoints."""
     exclude = exclude_ids or set()

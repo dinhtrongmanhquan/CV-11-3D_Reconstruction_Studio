@@ -167,19 +167,25 @@ async def trigger_iterative_training(track: str = Form("refiner")):
         t0 = time.time()
         cas_py = resolve_python(CAS_PY)
         env = get_subprocess_env()
-        async with GPU_SCHEDULER.acquire(jid, f"ML Iterative Train ({track})"):
-            JOB_MANAGER.update_status(jid, stage="training", progress=30, message=f"Đang huấn luyện học lặp đa vòng ({track}) trên RTX 3050...")
-            p = await asyncio.create_subprocess_exec(
-                cas_py, "-u", str(BASE_DIR / "experiments" / "iterative_ml_trainer.py"), "--track", track,
-                cwd=str(BASE_DIR), env=env, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE,
+        try:
+            async with GPU_SCHEDULER.acquire(jid, f"ML Iterative Train ({track})"):
+                JOB_MANAGER.update_status(jid, stage="training", progress=30, message=f"Đang huấn luyện học lặp đa vòng ({track}) trên RTX 3050...")
+                p = await asyncio.create_subprocess_exec(
+                    cas_py, "-u", str(BASE_DIR / "experiments" / "iterative_ml_trainer.py"), "--track", track,
+                    cwd=str(BASE_DIR), env=env, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE,
+                )
+                o, e = await p.communicate()
+                (jdir / "train.log").write_bytes((o or b"") + b"\n" + (e or b""))
+            ok = (p.returncode == 0)
+            JOB_MANAGER.update_status(
+                jid, stage="done" if ok else "error", progress=100, fallback=not ok,
+                message=f"{'Hoàn tất' if ok else 'Lỗi'} học lặp {track} trong {round(time.time()-t0, 1)}s",
             )
-            o, e = await p.communicate()
-            (jdir / "train.log").write_bytes((o or b"") + b"\n" + (e or b""))
-        ok = (p.returncode == 0)
-        JOB_MANAGER.update_status(
-            jid, stage="done" if ok else "error", progress=100, fallback=not ok,
-            message=f"{'Hoàn tất' if ok else 'Lỗi'} học lặp {track} trong {round(time.time()-t0, 1)}s",
-        )
+        except Exception as exc:
+            JOB_MANAGER.update_status(
+                jid, stage="error", progress=100, fallback=True,
+                message=f"Iterative ML Train exception ({track}): {str(exc)[:300]}",
+            )
 
     asyncio.create_task(_bg())
     return {"job_id": jid, "status_url": f"/api/jobs/{jid}"}

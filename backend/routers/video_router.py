@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import json
 import re
+import shutil
 import time
 import uuid
 from pathlib import Path
@@ -23,6 +24,7 @@ from core.config import (
 )
 from core.gpu_scheduler import GPU_SCHEDULER
 from core.job_manager import JOB_MANAGER
+from core.storage import UploadTooLargeError, save_upload_bounded
 from pipelines.video.extract_frames import update_manual_selection
 from pipelines.video.ingest import SUPPORTED_VIDEO_EXTS, extract_working_frames
 
@@ -106,14 +108,18 @@ async def upload_video(
     sdir.mkdir(parents=True, exist_ok=True)
     vpath = sdir / f"source{ext}"
 
-    data = await file.read()
     max_bytes = BUDGET.max_upload_video_mb * 1024 * 1024
-    if len(data) == 0 or len(data) > max_bytes:
+    try:
+        written = await save_upload_bounded(file, vpath, max_bytes=max_bytes)
+    except UploadTooLargeError as exc:
+        shutil.rmtree(sdir, ignore_errors=True)
+        return JSONResponse({"error": str(exc)}, status_code=413)
+    if written == 0:
+        shutil.rmtree(sdir, ignore_errors=True)
         return JSONResponse({"error": f"Dung lượng video phải từ 1 byte đến {BUDGET.max_upload_video_mb} MB"}, status_code=400)
-    vpath.write_bytes(data)
 
     try:
-        ingest = extract_working_frames(
+        extract_working_frames(
             vpath,
             out_dir=sdir,
             start_sec=start_sec,
@@ -122,6 +128,7 @@ async def upload_video(
             max_frames=75,
         )
     except Exception as exc:
+        shutil.rmtree(sdir, ignore_errors=True)
         return JSONResponse({"error": str(exc)}, status_code=400)
 
     return _load_session_summary(session_id)
@@ -245,63 +252,72 @@ async def _run_video_3d_bg(session_dir: Path, job_id: str, job_dir: Path, model:
     t0 = time.time()
     cas_py = resolve_python(CAS_PY)
     env = get_subprocess_env()
-    async with GPU_SCHEDULER.acquire(job_id, f"Video-to-3D ({model})"):
-        JOB_MANAGER.update_status(
-            job_id,
-            stage="reconstructing",
-            progress=35,
-            message=f"Đang chạy COLMAP Pose + {model} + Isolated Object Fusion ({completion}) từ video...",
-        )
-        proc = await asyncio.create_subprocess_exec(
-            cas_py,
-            str(VID3D_SCRIPT),
-            "--session-dir", str(session_dir),
-            "--job-dir", str(job_dir),
-            "--model", model,
-            "--completion", completion,
-            cwd=str(BASE_DIR),
-            env=env,
-            stdout=asyncio.subprocess.PIPE,
-            stderr=asyncio.subprocess.PIPE,
-        )
-        out_b, err_b = await proc.communicate()
-        (job_dir / "stdout.log").write_bytes(out_b or b"")
-        (job_dir / "stderr.log").write_bytes(err_b or b"")
+    try:
+        async with GPU_SCHEDULER.acquire(job_id, f"Video-to-3D ({model})"):
+            JOB_MANAGER.update_status(
+                job_id,
+                stage="reconstructing",
+                progress=35,
+                message=f"Đang chạy COLMAP Pose + {model} + Isolated Object Fusion ({completion}) từ video...",
+            )
+            proc = await asyncio.create_subprocess_exec(
+                cas_py,
+                str(VID3D_SCRIPT),
+                "--session-dir", str(session_dir),
+                "--job-dir", str(job_dir),
+                "--model", model,
+                "--completion", completion,
+                cwd=str(BASE_DIR),
+                env=env,
+                stdout=asyncio.subprocess.PIPE,
+                stderr=asyncio.subprocess.PIPE,
+            )
+            out_b, err_b = await proc.communicate()
+            (job_dir / "stdout.log").write_bytes(out_b or b"")
+            (job_dir / "stderr.log").write_bytes(err_b or b"")
 
-    out_txt = (out_b or b"").decode("utf-8", "replace")
-    err_txt = (err_b or b"").decode("utf-8", "replace")
-    if proc.returncode == 0 and (job_dir / "result.glb").exists():
-        meta = json.loads((job_dir / "result_meta.json").read_text(encoding="utf-8")) if (job_dir / "result_meta.json").exists() else {}
-        motion = json.loads((session_dir / "camera_motion.json").read_text(encoding="utf-8")) if (session_dir / "camera_motion.json").exists() else {}
-        is_fb = "done_fallback" in out_txt
-        JOB_MANAGER.update_status(
-            job_id,
-            stage="done_fallback" if is_fb else "done",
-            progress=100,
-            fallback=is_fb,
-            glb_url=f"/jobs/{job_id}/result.glb",
-            provenance_glb_url=f"/jobs/{job_id}/result_provenance.glb" if (job_dir / "result_provenance.glb").exists() else None,
-            pcd_glb_url=f"/jobs/{job_id}/result_pcd.glb" if (job_dir / "result_pcd.glb").exists() else None,
-            obj_url=f"/jobs/{job_id}/result.obj" if (job_dir / "result.obj").exists() else None,
-            ply_url=f"/jobs/{job_id}/result.ply" if (job_dir / "result.ply").exists() else None,
-            vis_base=f"/jobs/{job_id}/vis" if (job_dir / "vis" / "step1_ref.jpg").exists() else None,
-            triptych_url=f"/jobs/{job_id}/vis/pipeline_triptych.png" if (job_dir / "vis" / "pipeline_triptych.png").exists() else None,
-            provenance=meta.get("provenance"),
-            warnings=motion.get("warnings", []),
-            metrics=meta,
-            message=(
-                f"Video-to-3D fallback ({round(time.time() - t0, 1)}s)"
-                if is_fb
-                else f"Hoàn tất tái tạo vật thể 3D từ video [{model}] trong {round(time.time() - t0, 1)}s"
-            ),
-        )
-    else:
+        out_txt = (out_b or b"").decode("utf-8", "replace")
+        err_txt = (err_b or b"").decode("utf-8", "replace")
+        if proc.returncode == 0 and (job_dir / "result.glb").exists():
+            meta = json.loads((job_dir / "result_meta.json").read_text(encoding="utf-8")) if (job_dir / "result_meta.json").exists() else {}
+            motion = json.loads((session_dir / "camera_motion.json").read_text(encoding="utf-8")) if (session_dir / "camera_motion.json").exists() else {}
+            is_fb = "done_fallback" in out_txt
+            JOB_MANAGER.update_status(
+                job_id,
+                stage="done_fallback" if is_fb else "done",
+                progress=100,
+                fallback=is_fb,
+                glb_url=f"/jobs/{job_id}/result.glb",
+                provenance_glb_url=f"/jobs/{job_id}/result_provenance.glb" if (job_dir / "result_provenance.glb").exists() else None,
+                pcd_glb_url=f"/jobs/{job_id}/result_pcd.glb" if (job_dir / "result_pcd.glb").exists() else None,
+                obj_url=f"/jobs/{job_id}/result.obj" if (job_dir / "result.obj").exists() else None,
+                ply_url=f"/jobs/{job_id}/result.ply" if (job_dir / "result.ply").exists() else None,
+                vis_base=f"/jobs/{job_id}/vis" if (job_dir / "vis" / "step1_ref.jpg").exists() else None,
+                triptych_url=f"/jobs/{job_id}/vis/pipeline_triptych.png" if (job_dir / "vis" / "pipeline_triptych.png").exists() else None,
+                provenance=meta.get("provenance"),
+                warnings=motion.get("warnings", []),
+                metrics=meta,
+                message=(
+                    f"Video-to-3D fallback ({round(time.time() - t0, 1)}s)"
+                    if is_fb
+                    else f"Hoàn tất tái tạo vật thể 3D từ video [{model}] trong {round(time.time() - t0, 1)}s"
+                ),
+            )
+        else:
+            JOB_MANAGER.update_status(
+                job_id,
+                stage="error",
+                progress=100,
+                fallback=True,
+                message=f"Video-to-3D lỗi: {(err_txt or out_txt)[-300:]}",
+            )
+    except Exception as exc:
         JOB_MANAGER.update_status(
             job_id,
             stage="error",
             progress=100,
             fallback=True,
-            message=f"Video-to-3D lỗi: {(err_txt or out_txt)[-300:]}",
+            message=f"Video-to-3D exception: {str(exc)[:300]}",
         )
 
 

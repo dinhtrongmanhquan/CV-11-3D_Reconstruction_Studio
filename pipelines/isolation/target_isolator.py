@@ -112,12 +112,15 @@ def _pick_best_candidate(
         if d.get("area_ratio", 0.0) > 0.82 or d.get("area_ratio", 0.0) < 0.008:
             continue
         mp = (mask_dir / d["mask_file"]) if d.get("mask_file") else None
+        m = None
         if mp and mp.exists():
             m = cv2.imread(str(mp), cv2.IMREAD_GRAYSCALE)
-        else:
+            if m is not None and m.shape[:2] != (h, w):
+                m = cv2.resize(m, (w, h), interpolation=cv2.INTER_NEAREST)
+        if m is None:
             m = np.zeros((h, w), dtype=np.uint8)
             x1, y1, x2, y2 = d["bbox_px"]
-            m[y1:y2, x1:x2] = 255
+            m[max(0, y1):min(h, y2), max(0, x1):min(w, x2)] = 255
         cands.append((d, m))
 
     # 1. Click selection on reference frame
@@ -216,6 +219,8 @@ def isolate_target_across_views(
         for step, idx in enumerate(order):
             ip = img_files[idx]
             img_bgr = cv2.imread(str(ip))
+            if img_bgr is None:
+                continue
             det_dir = tmp_path / f"d_{idx:04d}"
             det_res = detect_objects_in_frame(ip, out_dir=det_dir, conf_thres=0.25, include_salient_fallback=False)
             mask, cls_name, score = _pick_best_candidate(
@@ -228,7 +233,7 @@ def isolate_target_across_views(
                 ref_class=ref_class,
             )
 
-            # Clean mask: keep largest connected component + close tiny interior holes + slight erosion to avoid table edge bleed
+            # Clean mask: keep largest connected component + close tiny interior holes + safe erosion (never empty mask!)
             mask = ((mask > 127).astype(np.uint8)) * 255
             mask = cv2.morphologyEx(mask, cv2.MORPH_CLOSE, np.ones((7, 7), np.uint8))
             nl, labels, stats, _ = cv2.connectedComponentsWithStats(mask, connectivity=8)
@@ -236,9 +241,13 @@ def isolate_target_across_views(
                 best_l = 1 + int(np.argmax(stats[1:, cv2.CC_STAT_AREA]))
                 mask = np.where(labels == best_l, 255, 0).astype(np.uint8)
             if erode_px > 0 and np.sum(mask > 0) > 500:
-                mask = cv2.erode(mask, np.ones((2 * erode_px + 1, 2 * erode_px + 1), np.uint8), iterations=1)
+                eroded = cv2.erode(mask, np.ones((2 * erode_px + 1, 2 * erode_px + 1), np.uint8), iterations=1)
+                if np.any(eroded > 0):
+                    mask = eroded
+            if not np.any(mask > 0):
+                mask = _safe_non_destructive_fg(img_bgr)
 
-            if step == 0:
+            if ref_hist is None and np.any(mask > 0):
                 ref_hist = _hsv_sig(img_bgr, mask)
                 ref_class = cls_name
 

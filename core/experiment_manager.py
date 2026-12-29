@@ -2,18 +2,53 @@
 
 from __future__ import annotations
 
+import contextlib
 import json
 import math
+import os
+import shutil
 import subprocess
+import tempfile
+import threading
 import time
 import uuid
 from pathlib import Path
-from typing import Any
+from typing import Any, Iterator
+
+try:
+    import fcntl
+except ImportError:  # pragma: no cover (Windows native)
+    fcntl = None  # type: ignore[assignment]
 
 from core.config import BASE_DIR, EXPERIMENTS_DIR
 from core.gpu_scheduler import GPUScheduler
 
 EXP_REGISTRY_PATH = EXPERIMENTS_DIR / "experiment_registry.json"
+_EXP_THREAD_LOCK = threading.RLock()
+
+
+@contextlib.contextmanager
+def _registry_lock(reg_path: Path) -> Iterator[None]:
+    lock_dir = Path("/tmp") if Path("/tmp").is_dir() else reg_path.parent
+    lock_file = lock_dir / f".cv11_{reg_path.name}.lock"
+    with _EXP_THREAD_LOCK:
+        fh = None
+        try:
+            if fcntl is not None:
+                fh = lock_file.open("a+", encoding="utf-8")
+                try:
+                    fcntl.flock(fh.fileno(), fcntl.LOCK_EX)
+                except OSError:
+                    pass
+            yield
+        finally:
+            if fh is not None:
+                try:
+                    if fcntl is not None:
+                        fcntl.flock(fh.fileno(), fcntl.LOCK_UN)
+                except OSError:
+                    pass
+                fh.close()
 
 
 def _sanitize_json(obj: Any) -> Any:
@@ -87,10 +122,33 @@ def log_experiment(
         "notes": notes,
         "error": error,
     })
-    records = load_experiments()
-    records.append(entry)
-    EXP_REGISTRY_PATH.write_text(
-        json.dumps(records, ensure_ascii=False, indent=2, allow_nan=False),
-        encoding="utf-8",
-    )
+    with _registry_lock(EXP_REGISTRY_PATH):
+        EXP_REGISTRY_PATH.parent.mkdir(parents=True, exist_ok=True)
+        records: list[dict[str, Any]] = []
+        if EXP_REGISTRY_PATH.exists() and EXP_REGISTRY_PATH.stat().st_size > 0:
+            try:
+                loaded = json.loads(EXP_REGISTRY_PATH.read_text(encoding="utf-8"))
+                records = _sanitize_json(loaded) if isinstance(loaded, list) else []
+            except Exception:
+                bak = EXP_REGISTRY_PATH.with_suffix(".corrupt.bak")
+                shutil.copy2(EXP_REGISTRY_PATH, bak)
+                records = []
+        records.append(entry)
+        tmp_name: str | None = None
+        try:
+            with tempfile.NamedTemporaryFile(
+                "w",
+                encoding="utf-8",
+                dir=str(EXP_REGISTRY_PATH.parent),
+                prefix=".exp_reg_",
+                suffix=".tmp",
+                delete=False,
+            ) as tf:
+                json.dump(records, tf, ensure_ascii=False, indent=2, allow_nan=False)
+                tmp_name = tf.name
+            os.replace(tmp_name, EXP_REGISTRY_PATH)
+        except Exception:
+            if tmp_name:
+                Path(tmp_name).unlink(missing_ok=True)
+            raise
     return entry

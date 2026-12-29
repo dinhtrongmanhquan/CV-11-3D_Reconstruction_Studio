@@ -119,9 +119,17 @@ def homo_warp(src_fea: torch.Tensor, src_proj: torch.Tensor, ref_proj: torch.Ten
         xyz = xyz.unsqueeze(0).repeat(b, 1, 1)  # [B, 3, HW]
         rot_xyz = torch.matmul(rot, xyz).unsqueeze(2).repeat(1, 1, num_d, 1) * depth_values.view(b, 1, num_d, 1)
         proj_xyz = rot_xyz + trans.view(b, 3, 1, 1)
-        proj_xy = proj_xyz[:, :2] / proj_xyz[:, 2:3].clamp_min(1e-6)
-        proj_x_norm = proj_xy[:, 0] / ((w - 1) / 2.0) - 1.0
-        proj_y_norm = proj_xy[:, 1] / ((h - 1) / 2.0) - 1.0
+        z_raw = proj_xyz[:, 2:3]
+        z_valid = z_raw > 1e-6
+        proj_xy = proj_xyz[:, :2] / torch.where(z_valid, z_raw, torch.ones_like(z_raw))
+        denom_x = max((w - 1) / 2.0, 1.0)
+        denom_y = max((h - 1) / 2.0, 1.0)
+        proj_x_norm = proj_xy[:, 0] / denom_x - 1.0
+        proj_y_norm = proj_xy[:, 1] / denom_y - 1.0
+        # Push points behind the reference/source camera strictly outside [-1, 1] so padding_mode="zeros" discards them
+        z_ok = z_valid.squeeze(1)
+        proj_x_norm = torch.where(z_ok, proj_x_norm, torch.full_like(proj_x_norm, -2.0))
+        proj_y_norm = torch.where(z_ok, proj_y_norm, torch.full_like(proj_y_norm, -2.0))
         grid = torch.stack([proj_x_norm, proj_y_norm], dim=-1).view(b, num_d * h, w, 2)
 
     warped = F.grid_sample(

@@ -38,13 +38,21 @@ from models.cas_mvsnet import CascadeMVSNet  # noqa: E402
 cudnn.benchmark = True
 
 
+_VALID_IMG_EXTS = (".jpg", ".jpeg", ".png")
+
+
 def _find_scan_image(scan_dir: Path, vid: int) -> Path:
     img_dir = scan_dir / "images"
-    for ext in (".jpg", ".png", ".jpeg"):
-        p = img_dir / f"{vid:08d}{ext}"
+    target_stem = f"{vid:08d}"
+    for ext in _VALID_IMG_EXTS:
+        p = img_dir / f"{target_stem}{ext}"
         if p.exists():
             return p
-    raise FileNotFoundError(f"Missing image for cam {vid:08d} in {img_dir}")
+    if img_dir.is_dir():
+        for p in sorted(img_dir.iterdir()):
+            if p.is_file() and p.stem == target_stem and p.suffix.lower() in _VALID_IMG_EXTS:
+                return p
+    raise FileNotFoundError(f"Missing image for cam {target_stem} in {img_dir}")
 
 
 def read_cam_file(filename: Path, ndepths: int = 192, interval_scale: float = 1.06):
@@ -87,20 +95,27 @@ def select_sparse_views(
 ) -> list[int]:
     img_dir = scan_dir / "images"
     cam_dir = scan_dir / "cams"
-    all_ids = sorted(
+    all_ids = sorted({
         int(p.stem)
         for p in img_dir.iterdir()
-        if p.suffix.lower() in (".jpg", ".jpeg", ".png")
+        if p.is_file()
+        and p.suffix.lower() in _VALID_IMG_EXTS
         and p.stem.isdigit()
         and (cam_dir / f"{int(p.stem):08d}_cam.txt").exists()
-    )
-    if not all_ids:
-        raise RuntimeError(f"Không tìm thấy cặp ảnh + cam hợp lệ trong {scan_dir}")
+    })
+    if len(all_ids) < 2:
+        raise RuntimeError(f"Need at least 2 valid image+cam pairs in {scan_dir}, found {len(all_ids)}")
 
     num_views = max(2, min(int(num_views), len(all_ids)))
 
     if mode == "custom" and custom_ids:
-        valid = [c for c in custom_ids if c in all_ids]
+        all_set = set(all_ids)
+        valid: list[int] = []
+        seen_c: set[int] = set()
+        for c in custom_ids:
+            if c in all_set and c not in seen_c:
+                valid.append(c)
+                seen_c.add(c)
         if len(valid) >= 2:
             return valid
 
@@ -477,10 +492,14 @@ def main() -> None:
 
     custom = []
     if args.image_ids.strip():
+        seen_ids: set[int] = set()
         for tok in args.image_ids.split(","):
-            tok = tok.strip().replace(".jpg", "").replace(".png", "")
-            if tok.isdigit():
-                custom.append(int(tok))
+            stem = Path(tok.strip()).stem
+            if stem.isdigit():
+                cid = int(stem)
+                if cid not in seen_ids:
+                    custom.append(cid)
+                    seen_ids.add(cid)
 
     run_sparse_inference(
         scan_dir=args.scan_dir,

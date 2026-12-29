@@ -85,30 +85,38 @@ def _run_colmap_sfm(images_dir: Path, work_dir: Path, masks_dir: Path | None, lo
             ], 60),
         ]:
             lf.write(f"\n=== COLMAP {step_name} ===\n")
-            r = subprocess.run(cmd, env=env, stdout=lf, stderr=subprocess.STDOUT, timeout=timeout_s, check=False)
+            try:
+                r = subprocess.run(cmd, env=env, stdout=lf, stderr=subprocess.STDOUT, timeout=timeout_s, check=False)
+            except (subprocess.TimeoutExpired, OSError) as exc:
+                lf.write(f"\n[ERROR] COLMAP {step_name} failed: {exc}\n")
+                return False
             if r.returncode != 0:
                 return False
 
         if not (sparse_dir / "0").exists():
             return False
 
-        r_u = subprocess.run([
-            "colmap", "image_undistorter",
-            "--image_path", str(images_dir),
-            "--input_path", str(sparse_dir / "0"),
-            "--output_path", str(undist_dir),
-            "--output_type", "COLMAP",
-            "--max_image_size", "960",
-        ], env=env, stdout=lf, stderr=subprocess.STDOUT, timeout=45, check=False)
-        if r_u.returncode != 0:
-            return False
+        try:
+            r_u = subprocess.run([
+                "colmap", "image_undistorter",
+                "--image_path", str(images_dir),
+                "--input_path", str(sparse_dir / "0"),
+                "--output_path", str(undist_dir),
+                "--output_type", "COLMAP",
+                "--max_image_size", "960",
+            ], env=env, stdout=lf, stderr=subprocess.STDOUT, timeout=45, check=False)
+            if r_u.returncode != 0:
+                return False
 
-        r_c = subprocess.run([
-            "colmap", "model_converter",
-            "--input_path", str(undist_dir / "sparse"),
-            "--output_path", str(sparse_txt),
-            "--output_type", "TXT",
-        ], env=env, stdout=lf, stderr=subprocess.STDOUT, timeout=20, check=False)
+            r_c = subprocess.run([
+                "colmap", "model_converter",
+                "--input_path", str(undist_dir / "sparse"),
+                "--output_path", str(sparse_txt),
+                "--output_type", "TXT",
+            ], env=env, stdout=lf, stderr=subprocess.STDOUT, timeout=20, check=False)
+        except (subprocess.TimeoutExpired, OSError) as exc:
+            lf.write(f"\n[ERROR] COLMAP undistort/convert failed: {exc}\n")
+            return False
         return r_c.returncode == 0 and (sparse_txt / "images.txt").exists()
 
 
@@ -251,7 +259,10 @@ def reconstruct_selected_object_from_video(
                 "--views", str(n_reg), "--mode", "optimal", "--max-w", "640", "--max-h", "480",
             ]
 
-        r_mvs = subprocess.run(mvs_cmd, env=env, capture_output=True, text=True, check=False)
+        try:
+            r_mvs = subprocess.run(mvs_cmd, env=env, capture_output=True, text=True, timeout=240, check=False)
+        except (subprocess.TimeoutExpired, OSError) as exc:
+            raise RuntimeError(f"Video MVS inference timeout/error: {exc}") from exc
         (job_dir / "mvs.log").write_text((r_mvs.stdout or "") + "\n" + (r_mvs.stderr or ""), encoding="utf-8")
         if r_mvs.returncode != 0 or not (infer_dir / "meta.json").exists():
             raise RuntimeError(f"Video MVS inference lỗi: {(r_mvs.stderr or '')[-400:]}")
@@ -259,16 +270,19 @@ def reconstruct_selected_object_from_video(
         # Strictly isolate ONLY the selected object before 3D Fusion & Mesh Reconstruction!
         _apply_object_masks_to_inference(infer_dir, colmap_meta, orig_mask_map)
 
-        r_mesh = subprocess.run([
-            web_py, str(BASE_DIR / "backend" / "mesh_reconstruct.py"),
-            "--infer-dir", str(infer_dir),
-            "--vis-dir", str(vis_dir),
-            "--dst-glb", str(job_dir / "result.glb"),
-            "--completion", completion,
-            "--poisson-depth", "8",
-            "--max-faces", "50000",
-            "--save-ply", str(job_dir / "fused.ply"),
-        ], env=env, capture_output=True, text=True, check=False)
+        try:
+            r_mesh = subprocess.run([
+                web_py, str(BASE_DIR / "backend" / "mesh_reconstruct.py"),
+                "--infer-dir", str(infer_dir),
+                "--vis-dir", str(vis_dir),
+                "--dst-glb", str(job_dir / "result.glb"),
+                "--completion", completion,
+                "--poisson-depth", "8",
+                "--max-faces", "50000",
+                "--save-ply", str(job_dir / "fused.ply"),
+            ], env=env, capture_output=True, text=True, timeout=180, check=False)
+        except (subprocess.TimeoutExpired, OSError) as exc:
+            raise RuntimeError(f"Video mesh reconstruction timeout/error: {exc}") from exc
         (job_dir / "glb.log").write_text((r_mesh.stdout or "") + "\n" + (r_mesh.stderr or ""), encoding="utf-8")
         if r_mesh.returncode != 0 or not (job_dir / "result.glb").exists():
             raise RuntimeError(f"Video mesh reconstruction lỗi: {(r_mesh.stderr or '')[-400:]}")

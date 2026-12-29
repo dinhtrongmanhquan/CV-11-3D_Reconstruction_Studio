@@ -50,21 +50,41 @@ def compute_error_heatmap_glb(
     max_err_mm: float = 5.0,
 ) -> dict[str, Any]:
     """Build per-vertex error heatmap GLB + CDF error statistics (%) against a GT point cloud."""
+    import hashlib
+    import os
+    import tempfile
     import open3d as o3d
     from core.config import CACHE_DIR
 
     gt_cache_dir = CACHE_DIR / "gt_pts"
     gt_cache_dir.mkdir(parents=True, exist_ok=True)
-    gt_cache_file = gt_cache_dir / f"{gt_ply_path.stem}_90k.npy"
+    st_gt = gt_ply_path.stat()
+    cache_sig = hashlib.blake2b(
+        f"{gt_ply_path.resolve()}|{st_gt.st_size}|{st_gt.st_mtime_ns}".encode("utf-8"),
+        digest_size=6,
+    ).hexdigest()
+    gt_cache_file = gt_cache_dir / f"{gt_ply_path.stem}_{cache_sig}_90k.npy"
     if gt_cache_file.exists():
         gt_pts = np.load(gt_cache_file).astype(np.float64)
     else:
         gt_pcd = o3d.io.read_point_cloud(str(gt_ply_path))
+        gt_pcd = gt_pcd.remove_non_finite_points()
         gt_pcd = gt_pcd.voxel_down_sample(voxel_size=1.2)
         gt_pts = np.asarray(gt_pcd.points, dtype=np.float64)
         if len(gt_pts) > 90000:
             gt_pts = gt_pts[:: max(1, len(gt_pts) // 90000)]
-        np.save(gt_cache_file, gt_pts.astype(np.float32))
+        if len(gt_pts) < 50:
+            raise RuntimeError(f"Empty GT point cloud: {gt_ply_path}")
+        tmp_name: str | None = None
+        try:
+            with tempfile.NamedTemporaryFile(dir=str(gt_cache_dir), prefix=".gt_", suffix=".npy", delete=False) as tf:
+                np.save(tf, gt_pts.astype(np.float32))
+                tmp_name = tf.name
+            os.replace(tmp_name, gt_cache_file)
+        except Exception:
+            if tmp_name:
+                Path(tmp_name).unlink(missing_ok=True)
+            raise
     if len(gt_pts) < 50:
         raise RuntimeError(f"Empty GT point cloud: {gt_ply_path}")
 

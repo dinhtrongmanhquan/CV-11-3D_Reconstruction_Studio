@@ -32,16 +32,19 @@ mkdir -p "$VIS_DIR" "$TORCH_HOME" "$YOLO_CONFIG_DIR" "$MPLCONFIGDIR"
 
 set_status() {
   "$WEB_PY" - "$STATUS" "$1" "$2" "$3" "/jobs/$JOB_ID/result.glb" "/jobs/$JOB_ID/vis" "${4:-0}" "${5:-20}" <<'PY'
-import json, sys, time
+import json, os, sys, tempfile, time
+from pathlib import Path
 p, st, fb, msg, url, vis_base, vis_ready, prog = sys.argv[1:9]
+st_path = Path(p)
+st_path.parent.mkdir(parents=True, exist_ok=True)
 prev = {}
 try:
-    with open(p, "r", encoding="utf-8") as f:
+    with open(st_path, "r", encoding="utf-8") as f:
         prev = json.load(f)
 except Exception:
     pass
 prev.update({
-    "job_id": p.split("/")[-2],
+    "job_id": st_path.parent.name,
     "stage": st,
     "progress": int(prog),
     "fallback": fb == "true",
@@ -50,8 +53,10 @@ prev.update({
     "vis_base": vis_base if vis_ready == "1" else prev.get("vis_base"),
     "updated_at": time.strftime("%Y-%m-%d %H:%M:%S"),
 })
-with open(p, "w", encoding="utf-8") as f:
-    json.dump(prev, f, ensure_ascii=False, indent=2)
+with tempfile.NamedTemporaryFile("w", encoding="utf-8", dir=str(st_path.parent), prefix=".status_", suffix=".tmp", delete=False) as tf:
+    json.dump(prev, tf, ensure_ascii=False, indent=2)
+    tmp_name = tf.name
+os.replace(tmp_name, st_path)
 PY
 }
 
@@ -68,7 +73,13 @@ if ! command -v colmap >/dev/null 2>&1; then
 fi
 
 TMP_WORK="/tmp/cv11_colmap_${JOB_ID}"
-rm -rf "$TMP_WORK"
+cleanup_tmp() {
+  if [ -n "${TMP_WORK:-}" ] && [ -d "$TMP_WORK" ]; then
+    "$WEB_PY" -c 'import shutil, sys; shutil.rmtree(sys.argv[1], ignore_errors=True)' "$TMP_WORK" 2>/dev/null || true
+  fi
+}
+trap cleanup_tmp EXIT
+cleanup_tmp
 mkdir -p "$TMP_WORK/images" "$TMP_WORK/sparse" "$TMP_WORK/undistorted" "$TMP_WORK/sparse_txt" "$TMP_WORK/scan" "$TMP_WORK/infer"
 cp "$JOB_DIR/images/"* "$TMP_WORK/images/" 2>/dev/null || true
 
@@ -121,7 +132,7 @@ else
 fi
 
 if [ $RC_MP -ne 0 ] || [ ! -d "$TMP_WORK/sparse/0" ]; then
-  rm -rf "$TMP_WORK"
+  cleanup_tmp
   use_fallback "COLMAP không ước lượng được pose (ảnh thiếu vân hoặc góc quá xa) -> bật cảnh DTU dự phòng"
 fi
 
@@ -144,7 +155,7 @@ colmap model_converter \
 RC_CONV=$?
 
 if [ $RC_CONV -ne 0 ] || [ ! -f "$TMP_WORK/scan/colmap_meta.json" ]; then
-  rm -rf "$TMP_WORK"
+  cleanup_tmp
   use_fallback "Lỗi chuẩn hóa camera COLMAP sang định dạng MVS -> bật DTU dự phòng"
 fi
 
@@ -187,7 +198,7 @@ else
 fi
 
 if [ $MVS_RC -ne 0 ] || [ ! -f "$TMP_WORK/infer/meta.json" ]; then
-  rm -rf "$TMP_WORK"
+  cleanup_tmp
   use_fallback "Lỗi suy luận ${MODEL} -> bật cảnh DTU dự phòng (xem mvs.log)"
 fi
 
@@ -233,17 +244,18 @@ fi
 "$WEB_PY" "${MESH_ARGS[@]}" > "$JOB_DIR/glb.log" 2>&1
 MRC=$?
 
-rm -rf "$TMP_WORK"
+cleanup_tmp
 
 if [ $MRC -ne 0 ] || [ ! -s "$JOB_DIR/result.glb" ]; then
   use_fallback "Lỗi dựng mesh từ ảnh thực tế -> bật cảnh DTU dự phòng (xem glb.log)"
 fi
 
 "$WEB_PY" - "$STATUS" "$JOB_DIR/result_meta.json" "$JOB_DIR/colmap_meta.json" "$JOB_ID" "$MODEL" "$COMPLETION" <<'PY'
-import json, sys, time
+import json, os, sys, tempfile, time
 from pathlib import Path
 st_path, meta_path, cm_path, job_id, model, comp = sys.argv[1:7]
-prev = json.loads(Path(st_path).read_text(encoding="utf-8")) if Path(st_path).exists() else {}
+st_file = Path(st_path)
+prev = json.loads(st_file.read_text(encoding="utf-8")) if st_file.exists() else {}
 meta = json.loads(Path(meta_path).read_text(encoding="utf-8")) if Path(meta_path).exists() else {}
 cm = json.loads(Path(cm_path).read_text(encoding="utf-8")) if Path(cm_path).exists() else {}
 n_reg = cm.get("registered_images", meta.get("views_used", "?"))
@@ -259,8 +271,8 @@ prev.update({
     "glb_url": f"/jobs/{job_id}/result.glb",
     "provenance_glb_url": f"/jobs/{job_id}/result_provenance.glb",
     "pcd_glb_url": f"/jobs/{job_id}/result_pcd.glb",
-    "cameras_url": f"/jobs/{job_id}/cameras_3d.json" if (Path(st_path).parent / "cameras_3d.json").exists() else None,
-    "isolation_preview_url": f"/jobs/{job_id}/vis/isolation_preview.jpg" if (Path(st_path).parent / "vis/isolation_preview.jpg").exists() else None,
+    "cameras_url": f"/jobs/{job_id}/cameras_3d.json" if (st_file.parent / "cameras_3d.json").exists() else None,
+    "isolation_preview_url": f"/jobs/{job_id}/vis/isolation_preview.jpg" if (st_file.parent / "vis/isolation_preview.jpg").exists() else None,
     "obj_url": f"/jobs/{job_id}/result.obj",
     "ply_url": f"/jobs/{job_id}/result.ply",
     "vis_base": f"/jobs/{job_id}/vis",
@@ -275,5 +287,8 @@ prev.update({
     "metrics": meta,
     "updated_at": time.strftime("%Y-%m-%d %H:%M:%S"),
 })
-Path(st_path).write_text(json.dumps(prev, ensure_ascii=False, indent=2), encoding="utf-8")
+with tempfile.NamedTemporaryFile("w", encoding="utf-8", dir=str(st_file.parent), prefix=".status_", suffix=".tmp", delete=False) as tf:
+    json.dump(prev, tf, ensure_ascii=False, indent=2)
+    tmp_name = tf.name
+os.replace(tmp_name, st_file)
 PY

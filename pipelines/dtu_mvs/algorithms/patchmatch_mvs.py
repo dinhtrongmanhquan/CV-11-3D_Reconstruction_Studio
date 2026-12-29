@@ -100,13 +100,17 @@ def _eval_ncc_cost(
         # Project each hypothesis m in chunks if needed
         x_p = Pr[0:1, :] * d_flat + t[0, 0]
         y_p = Pr[1:2, :] * d_flat + t[1, 0]
-        z_p = (Pr[2:3, :] * d_flat + t[2, 0]).clamp_min(1e-5)
+        z_raw = Pr[2:3, :] * d_flat + t[2, 0]
+        z_valid = z_raw > 1e-4
+        z_p = torch.where(z_valid, z_raw, torch.ones_like(z_raw))
 
-        u = (x_p / z_p) / ((w - 1) / 2.0) - 1.0
-        v = (y_p / z_p) / ((h - 1) / 2.0) - 1.0
+        denom_x = max((w - 1) / 2.0, 1.0)
+        denom_y = max((h - 1) / 2.0, 1.0)
+        u = (x_p / z_p) / denom_x - 1.0
+        v = (y_p / z_p) / denom_y - 1.0
         grid = torch.stack([u, v], dim=-1).view(m, h, w, 2)
 
-        in_bounds = ((u >= -1.0) & (u <= 1.0) & (v >= -1.0) & (v <= 1.0)).view(1, m, h, w)
+        in_bounds = (z_valid & (u >= -1.0) & (u <= 1.0) & (v >= -1.0) & (v <= 1.0)).view(1, m, h, w)
         src_rep = s_gray.expand(m, -1, -1, -1)  # [M, 1, H, W]
         warped = F.grid_sample(src_rep, grid, mode="bilinear", padding_mode="zeros", align_corners=True)  # [M, 1, H, W]
 
@@ -174,17 +178,23 @@ def _patchmatch_single_ref(
             hs, ws = h_full // div, w_full // div
             ref_s = F.interpolate(ref_full, size=(hs, ws), mode="bilinear", align_corners=False) if div > 1 else ref_full
             srcs_s = [
-                F.interpolate(s, size=(hs, ws), mode="bilinear", align_corners=False) if div > 1 else s
+                F.interpolate(s, size=(hs, ws), mode="bilinear", align_corners=False) if (s.shape[2] != hs or s.shape[3] != ws) else s
                 for s in srcs_full
             ]
             ref_gray, ref_mean, ref_std = _gray_and_patch_stats(ref_s, k=pk)
             src_grays = [0.299 * s[:, 0:1] + 0.587 * s[:, 1:2] + 0.114 * s[:, 2:3] for s in srcs_s]
 
             K_scale = np.eye(3, dtype=np.float32)
-            K_scale[0, 0] = 1.0 / div
-            K_scale[1, 1] = 1.0 / div
+            K_scale[0, 0] = ws / max(float(w_full), 1.0)
+            K_scale[1, 1] = hs / max(float(h_full), 1.0)
             ref_K = torch.from_numpy(K_scale @ ref_K_np).to(device=device, dtype=torch.float32)
-            src_Ks = [torch.from_numpy(K_scale @ k).to(device=device, dtype=torch.float32) for k in src_Ks_np]
+            src_Ks = []
+            for s_t, k in zip(srcs_full, src_Ks_np):
+                sh_src, sw_src = s_t.shape[2], s_t.shape[3]
+                sk = np.eye(3, dtype=np.float32)
+                sk[0, 0] = ws / max(float(sw_src), 1.0)
+                sk[1, 1] = hs / max(float(sh_src), 1.0)
+                src_Ks.append(torch.from_numpy(sk @ k).to(device=device, dtype=torch.float32))
 
             if depth_est is None:
                 # Stage 1: Stratified plane-sweep initialization in chunks of 16 to keep VRAM < 1 GB
@@ -248,6 +258,8 @@ def run_patchmatch_inference(
     out_dir.mkdir(parents=True, exist_ok=True)
     selected = select_sparse_views(scan_dir, num_views=num_views, mode=mode, custom_ids=custom_ids, seed=seed)
     n_sel = len(selected)
+    if n_sel < 2:
+        raise ValueError(f"PatchMatchMVS requires at least 2 valid views in {scan_dir}, got {n_sel}")
     if max_w <= 0 or max_h <= 0:
         max_w, max_h = (640, 480) if n_sel <= 8 else (512, 384)
 
@@ -348,7 +360,7 @@ def main() -> None:
     p.add_argument("--seed", type=int, default=42)
     args = p.parse_args()
 
-    custom = [int(t.strip().replace(".jpg", "").replace(".png", "")) for t in args.image_ids.split(",") if t.strip().replace(".jpg", "").replace(".png", "").isdigit()]
+    custom = [int(Path(t.strip()).stem) for t in args.image_ids.split(",") if t.strip() and Path(t.strip()).stem.isdigit()]
     run_patchmatch_inference(
         scan_dir=args.scan_dir,
         out_dir=args.out_dir,

@@ -23,7 +23,7 @@ import torch
 from PIL import Image
 from plyfile import PlyData, PlyElement
 
-ROOT = Path("/home/msi13/cv11_solo")
+ROOT = Path(__file__).resolve().parent.parent
 CAS_REPO = Path.home() / "cv11_repos/cascade-stereo/CasMVSNet"
 if str(CAS_REPO) not in sys.path:
     sys.path.insert(0, str(CAS_REPO))

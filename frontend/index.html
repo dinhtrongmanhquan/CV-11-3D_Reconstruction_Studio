@@ -282,8 +282,8 @@
       </div>
     </div>
     <nav class="tabs" id="main-tabs">
-      <button class="active" data-tab="studio">01 · Dựng 3D</button>
-      <button data-tab="analytics">02 · So sánh Thuật toán & Biểu đồ ML</button>
+      <button type="button" class="active" data-tab="studio">01 · Dựng 3D</button>
+      <button type="button" data-tab="analytics">02 · So sánh Thuật toán & Biểu đồ ML</button>
     </nav>
     <div class="gpu-pill">
       <span class="dot" id="gpu-dot"></span>
@@ -301,8 +301,8 @@
         <div>
           <div class="card">
             <div class="mode-switch">
-              <button class="active" id="mode-btn-dtu">Cảnh DTU đã học</button>
-              <button id="mode-btn-upload">Tải ảnh thật</button>
+              <button type="button" class="active" id="mode-btn-dtu">Cảnh DTU đã học</button>
+              <button type="button" id="mode-btn-upload">Tải ảnh thật</button>
             </div>
 
             <!-- DTU PANEL -->
@@ -365,10 +365,10 @@
               </select>
             </div>
 
-            <button class="btn primary-lg" id="btn-run-3d">Dựng Mô Hình 3D Ngay</button>
+            <button type="button" class="btn primary-lg" id="btn-run-3d">Dựng Mô Hình 3D Ngay</button>
             <div class="btn-row" style="justify-content:space-between; margin-top:8px;">
-              <button class="btn ghost" id="btn-force-rerun" style="flex:1; font-size:11.5px;">Chạy lại mới (Bỏ cache)</button>
-              <button class="btn ghost" id="btn-inspect-imgs" style="display:none; flex:1; font-size:11.5px;">Kiểm tra ảnh</button>
+              <button type="button" class="btn ghost" id="btn-force-rerun" style="flex:1; font-size:11.5px;">Chạy lại mới (Bỏ cache)</button>
+              <button type="button" class="btn ghost" id="btn-inspect-imgs" style="display:none; flex:1; font-size:11.5px;">Kiểm tra ảnh</button>
             </div>
           </div>
         </div>
@@ -384,12 +384,12 @@
             <!-- ESSENTIAL 3D VIEWER CONTROLS -->
             <div class="btn-row" style="margin-top:0; margin-bottom:8px; justify-content:space-between;">
               <div style="display:flex; flex-wrap:wrap; gap:5px;">
-                <button class="btn active-toggle" data-vmode="mesh" id="btn-mode-mesh">3D Màu thật</button>
-                <button class="btn ghost" data-vmode="error_heatmap" id="btn-mode-heatmap" disabled>Error Heatmap</button>
-                <button class="btn ghost" data-vmode="pcd" id="btn-mode-pcd" disabled>Point Cloud</button>
-                <button class="btn ghost" id="btn-toggle-wire">Wireframe</button>
-                <button class="btn ghost" id="btn-toggle-rot">Xoay tự động</button>
-                <button class="btn ghost" id="btn-reset-cam">Reset góc nhìn</button>
+                <button type="button" class="btn active-toggle" data-vmode="mesh" id="btn-mode-mesh">3D Màu thật</button>
+                <button type="button" class="btn ghost" data-vmode="error_heatmap" id="btn-mode-heatmap" disabled>Error Heatmap</button>
+                <button type="button" class="btn ghost" data-vmode="pcd" id="btn-mode-pcd" disabled>Point Cloud</button>
+                <button type="button" class="btn ghost" id="btn-toggle-wire">Wireframe</button>
+                <button type="button" class="btn ghost" id="btn-toggle-rot">Xoay tự động</button>
+                <button type="button" class="btn ghost" id="btn-reset-cam">Reset góc nhìn</button>
               </div>
               <div style="display:flex; flex-wrap:wrap; gap:5px;">
                 <a class="btn green" id="dl-glb" href="#" download style="display:none; padding:5px 9px; font-size:11.5px;">.GLB</a>
@@ -446,7 +446,7 @@
               <option value="mvsnet">B: MVSNetClassic</option>
               <option value="casmvsnet_refined">B: CasMVSNet + Refiner</option>
             </select>
-            <button class="btn green" id="btn-run-compare">Chạy So sánh A ↔ B</button>
+            <button type="button" class="btn green" id="btn-run-compare">Chạy So sánh A ↔ B</button>
           </div>
         </h2>
         <div id="cmp-table-wrap" style="margin-bottom:8px;"></div>

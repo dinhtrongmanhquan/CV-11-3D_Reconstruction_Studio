@@ -462,6 +462,8 @@ def export_animal_completion_meshes(
     verts = np.asarray(mesh_o3d.vertices, dtype=np.float64)
     faces = np.asarray(mesh_o3d.triangles, dtype=np.int32)
     norms = np.asarray(mesh_o3d.vertex_normals, dtype=np.float64)
+    if len(verts) == 0 or len(faces) == 0:
+        raise RuntimeError("Trimmed Poisson mesh is empty after distance culling.")
 
     # Transfer sharp RGB & model probability from nearest surface crossing + observed input
     _, nn_s = tree_surf.query(verts, k=1, workers=-1)
@@ -469,10 +471,11 @@ def export_animal_completion_meshes(
     v_conf = surf_conf[nn_s].copy()
 
     # Strict 3-Zone Provenance labeling per vertex:
-    #   0 = Observed (within 1.6 voxels = ~0.045 of real observed partial voxels)
+    #   0 = Observed (within 1.6 voxels = ~0.052 of real observed partial voxels)
     #   1 = Inferred (AI predicted missing geometry with model probability >= 0.65)
     #   2 = Uncertain (AI predicted boundary / lower-confidence region < 0.65)
     labels = np.ones(len(verts), dtype=np.int32)
+    is_obs = np.zeros(len(verts), dtype=bool)
     if len(obs_pts) > 0:
         tree_obs = cKDTree(obs_pts)
         d_obs, nn_obs = tree_obs.query(verts, k=1, workers=-1)
@@ -480,8 +483,8 @@ def export_animal_completion_meshes(
         labels[is_obs] = 0
         # Preserve observed RGB color on observed vertices!
         v_rgb[is_obs] = obs_cols[nn_obs[is_obs]]
-        labels[(~is_obs) & (v_conf >= 0.65)] = 1
-        labels[(~is_obs) & (v_conf < 0.65)] = 2
+    labels[(~is_obs) & (v_conf >= 0.65)] = 1
+    labels[(~is_obs) & (v_conf < 0.65)] = 2
 
     # Normalize into [-1, 1] upright viewer coordinates
     bounds_lo = verts.min(axis=0)
@@ -507,11 +510,15 @@ def export_animal_completion_meshes(
         before_faces = faces[obs_tri_mask]
         tm_before = trimesh.Trimesh(vertices=verts_n, faces=before_faces, vertex_normals=norms, vertex_colors=vcols_u8, process=True)
         before_glb_bytes = patch_glb_double_sided_matte(tm_before.export(file_type="glb", include_normals=True))
-    else:
+    elif len(obs_pts) > 0:
         # Fallback to partial point cloud GLB
         obs_pts_n = (obs_pts - center) * (2.0 / diag)
         obs_rgba = np.hstack([np.clip(obs_cols * 255.0, 0, 255).astype(np.uint8), np.full((len(obs_pts), 1), 255, dtype=np.uint8)])
         before_glb_bytes = trimesh.points.PointCloud(vertices=obs_pts_n, colors=obs_rgba).export(file_type="glb")
+    else:
+        before_glb_bytes = patch_glb_double_sided_matte(
+            trimesh.creation.box(extents=[0.01, 0.01, 0.01]).export(file_type="glb")
+        )
 
     before_path = out_dir / "before_partial.glb"
     before_path.write_bytes(before_glb_bytes)

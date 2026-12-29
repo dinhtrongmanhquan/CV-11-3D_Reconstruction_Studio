@@ -5,6 +5,25 @@ import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 
 const $ = (id) => document.getElementById(id);
 
+function escapeHtml(val) {
+  return String(val ?? '')
+    .replaceAll('&', '&amp;')
+    .replaceAll('<', '&lt;')
+    .replaceAll('>', '&gt;')
+    .replaceAll('"', '&quot;')
+    .replaceAll("'", '&#39;');
+}
+
+async function fetchJson(url, opts) {
+  const r = await fetch(url, opts);
+  let data = null;
+  try { data = await r.json(); } catch (_) {}
+  if (!r.ok) {
+    throw new Error(data?.error || data?.detail || `HTTP ${r.status}`);
+  }
+  return data ?? {};
+}
+
 function showToast(msg, duration = 3500) {
   const el = $('toast-banner');
   el.textContent = msg;
@@ -148,27 +167,61 @@ function applyMeshMaterial(vp) {
   });
 }
 
+function disposeObject3D(root) {
+  if (!root) return;
+  root.traverse((obj) => {
+    if (obj.geometry) obj.geometry.dispose();
+    if (obj.material) {
+      const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
+      mats.forEach((m) => {
+        if (!m) return;
+        for (const v of Object.values(m)) {
+          if (v && v.isTexture) v.dispose();
+        }
+        m.dispose();
+      });
+    }
+  });
+}
+
 function loadGlbIntoViewport(vp, url, hudLabel, resetCam = true) {
   if (!vp || !url) return;
+  const seq = (vp._loadSeq = (vp._loadSeq || 0) + 1);
   vp.hud.textContent = `Đang tải 3D: ${hudLabel}...`;
-  if (vp.root) { vp.scene.remove(vp.root); vp.root = null; }
-  gltfLoader.load(`${url}${url.includes('?') ? '&' : '?'}t=${Date.now()}`, (gltf) => {
-    vp.root = gltf.scene;
-    const box = new THREE.Box3().setFromObject(vp.root);
-    const sz = box.getSize(new THREE.Vector3());
-    const ctr = box.getCenter(new THREE.Vector3());
-    const sc = 1.78 / Math.max(sz.x, sz.y, sz.z, 1e-4);
-    vp.root.scale.setScalar(sc);
-    vp.root.position.sub(ctr.multiplyScalar(sc));
-    vp.scene.add(vp.root);
-    applyMeshMaterial(vp);
-    if (resetCam) {
-      vp.camera.position.set(0.0, 0.22, 2.25);
-      vp.controls.target.set(0, 0, 0);
-      vp.controls.update();
-    }
-    vp.hud.textContent = hudLabel;
-  });
+  gltfLoader.load(
+    `${url}${url.includes('?') ? '&' : '?'}t=${Date.now()}`,
+    (gltf) => {
+      if (seq !== vp._loadSeq) {
+        disposeObject3D(gltf.scene);
+        return;
+      }
+      if (vp.root) {
+        vp.scene.remove(vp.root);
+        disposeObject3D(vp.root);
+        vp.root = null;
+      }
+      vp.root = gltf.scene;
+      const box = new THREE.Box3().setFromObject(vp.root);
+      const sz = box.getSize(new THREE.Vector3());
+      const ctr = box.getCenter(new THREE.Vector3());
+      const sc = 1.78 / Math.max(sz.x, sz.y, sz.z, 1e-4);
+      vp.root.scale.setScalar(sc);
+      vp.root.position.sub(ctr.multiplyScalar(sc));
+      vp.scene.add(vp.root);
+      applyMeshMaterial(vp);
+      if (resetCam) {
+        vp.camera.position.set(0.0, 0.22, 2.25);
+        vp.controls.target.set(0, 0, 0);
+        vp.controls.update();
+      }
+      vp.hud.textContent = hudLabel;
+    },
+    undefined,
+    (err) => {
+      console.error(err);
+      if (seq === vp._loadSeq) vp.hud.textContent = `Không tải được 3D: ${hudLabel}`;
+    },
+  );
 }
 
 function renderMainJobMode() {
@@ -231,13 +284,13 @@ async function initScans() {
   for (const g of groups) {
     const sub = list.filter((s) => (s.split || 'test') === g.key);
     if (!sub.length) continue;
-    opts += `<optgroup label="${g.label}">` + sub.map((s) => {
+    opts += `<optgroup label="${escapeHtml(g.label)}">` + sub.map((s) => {
       const tag = s.split === 'test' ? 'Test' : (s.split === 'val' ? 'Val' : 'Train');
-      return `<option value="${s.name}">${s.name} · ${tag} (${s.total_images} ảnh)</option>`;
+      return `<option value="${escapeHtml(s.name)}">${escapeHtml(s.name)} · ${tag} (${Number(s.total_images) || 0} ảnh)</option>`;
     }).join('') + `</optgroup>`;
   }
   if (!opts) {
-    opts = list.map((s) => `<option value="${s.name}">${s.name} (${s.total_images} ảnh)</option>`).join('');
+    opts = list.map((s) => `<option value="${escapeHtml(s.name)}">${escapeHtml(s.name)} (${Number(s.total_images) || 0} ảnh)</option>`).join('');
   }
   $('img-scan-select').innerHTML = opts;
   $('cmp-scan').innerHTML = opts;
@@ -269,11 +322,11 @@ async function refreshScanThumbs() {
   // Clear mismatch warning when user switches scan before reconstructing
   if (state.currentJob && state.currentJob.metrics?.scan && state.currentJob.metrics.scan !== scan) {
     $('img-status-box').className = 'status-banner warn';
-    $('img-status-text').innerHTML = `Đã chọn <strong>${scan}</strong> (khung 3D đang hiển thị ${state.currentJob.metrics.scan}) — bấm <strong>Dựng Mô Hình 3D Ngay</strong> để dựng đúng <strong>${scan}</strong>.`;
+    $('img-status-text').innerHTML = `Đã chọn <strong>${escapeHtml(scan)}</strong> (khung 3D đang hiển thị ${escapeHtml(state.currentJob.metrics.scan)}) — bấm <strong>Dựng Mô Hình 3D Ngay</strong> để dựng đúng <strong>${escapeHtml(scan)}</strong>.`;
   }
 
   $('img-scan-thumbs').innerHTML = (res.all_names || [])
-    .map((n) => `<div class="thumb-item ${selSet.has(n) ? 'selected' : ''}" data-name="${n}"><img loading="lazy" src="${urlFor(n)}" alt="${n}" /><span>#${parseInt(n, 10)}</span></div>`)
+    .map((n) => `<div class="thumb-item ${selSet.has(n) ? 'selected' : ''}" data-name="${escapeHtml(n)}"><img loading="lazy" src="${escapeHtml(urlFor(n))}" alt="${escapeHtml(n)}" /><span>#${parseInt(n, 10) || 0}</span></div>`)
     .join('');
 
   $('img-scan-thumbs').querySelectorAll('.thumb-item').forEach((el) => {
@@ -298,15 +351,24 @@ $('img-views-slider').addEventListener('change', refreshScanThumbs);
 
 // ===================== RECONSTRUCTION EXECUTION (LOCKED, AUTO-LOADS 3D!) =====================
 function pollJob(jobId, onUpdate, onDone) {
+  let errCount = 0;
   const timer = setInterval(async () => {
     try {
-      const st = await fetch(`/api/jobs/${jobId}`).then((r) => r.json());
+      const st = await fetchJson(`/api/jobs/${encodeURIComponent(jobId)}`);
+      errCount = 0;
       onUpdate(st);
-      if (['done', 'done_fallback', 'error'].includes(st.stage)) {
+      if (['done', 'done_fallback', 'error', 'not_found'].includes(st.stage)) {
         clearInterval(timer);
         onDone(st);
       }
-    } catch (e) { console.error(e); }
+    } catch (e) {
+      console.error(e);
+      errCount += 1;
+      if (errCount >= 6) {
+        clearInterval(timer);
+        onDone({ job_id: jobId, stage: 'error', fallback: true, message: `Lỗi kết nối khi theo dõi job: ${e.message}` });
+      }
+    }
   }, 900);
 }
 
@@ -324,36 +386,39 @@ function applyFinishedJobToMainStage(st) {
   state.viewerMode = 'mesh';
   setRunningUI(false);
 
-  $('img-status-box').className = `status-banner ${st.fallback ? 'warn' : 'ok'}`;
+  const isErr = st.stage === 'error' || st.stage === 'not_found';
+  $('img-status-box').className = `status-banner ${isErr ? 'err' : (st.fallback ? 'warn' : 'ok')}`;
   $('img-status-text').textContent = st.message || st.stage;
 
   const pills = [];
   const hm = st.error_heatmap || st.metrics?.error_heatmap;
   const diag = st.mesh_diagnostics || st.metrics?.mesh_diagnostics;
   if (hm) {
-    pills.push(`<span class="badge ok">Acc@2mm: ${hm['acc_at_2.0mm_pct'] ?? hm.acc_at_2_0mm_pct ?? '-'}%</span>`);
-    pills.push(`<span class="badge ok">F-score: ${hm.f_score_2mm_pct}%</span>`);
-    pills.push(`<span class="badge">Overall: ${hm.overall_chamfer_mm} mm</span>`);
+    pills.push(`<span class="badge ok">Acc@2mm: ${escapeHtml(hm['acc_at_2.0mm_pct'] ?? hm.acc_at_2_0mm_pct ?? '-')}%</span>`);
+    pills.push(`<span class="badge ok">F-score: ${escapeHtml(hm.f_score_2mm_pct)}%</span>`);
+    pills.push(`<span class="badge">Overall: ${escapeHtml(hm.overall_chamfer_mm)} mm</span>`);
   }
-  if (diag) pills.push(`<span class="badge">${diag.faces} faces</span>`);
-  if (st.metrics?.total_sec) pills.push(`<span class="badge">${st.metrics.total_sec}s</span>`);
+  if (diag) pills.push(`<span class="badge">${escapeHtml(diag.faces)} faces</span>`);
+  if (st.metrics?.total_sec) pills.push(`<span class="badge">${escapeHtml(st.metrics.total_sec)}s</span>`);
   $('img-metrics-strip').innerHTML = pills.join('');
 
   // Enable controls & downloads
   $('btn-mode-heatmap').disabled = !st.error_heatmap_glb_url;
   $('btn-mode-pcd').disabled = !st.pcd_glb_url;
-  const setDl = (id, url) => { const el = $(id); el.style.display = url ? 'inline-flex' : 'none'; if (url) el.href = url; };
+  const setDl = (id, url) => { const el = $(id); el.style.display = (!isErr && url) ? 'inline-flex' : 'none'; if (url) el.href = url; };
   setDl('dl-glb', st.glb_url);
   setDl('dl-ply', st.ply_url);
   setDl('dl-obj', st.obj_url);
 
-  // Immediately render THIS EXACT OBJECT in the Hero 3D Viewport!
+  // Immediately render THIS EXACT OBJECT in the Hero 3D Viewport when available!
   ensureMainViewport();
-  loadGlbIntoViewport(viewports.main, st.glb_url, `${st.title || st.job_id} · 3D MESH`, true);
+  if (!isErr && st.glb_url) {
+    loadGlbIntoViewport(viewports.main, st.glb_url, `${st.title || st.job_id} · 3D MESH`, true);
+  }
   document.querySelectorAll('[data-vmode]').forEach((b) => b.classList.toggle('active-toggle', b.dataset.vmode === 'mesh'));
 
   // Compact 4-step diagnostic thumbnails neatly below the 3D viewport
-  if (st.vis_base) {
+  if (!isErr && st.vis_base) {
     const t = `?t=${Date.now()}`;
     $('vis-step1').src = `${st.vis_base}/step1_ref.jpg${t}`;
     $('vis-step2').src = `${st.vis_base}/step2_depth.jpg${t}`;
@@ -367,55 +432,62 @@ async function runReconstruction(forceRerun = false) {
   if (state.isRunning) return;
   ensureMainViewport();
 
-  if (state.inputMode === 'dtu') {
-    const scan = $('img-scan-select').value;
-    const model = $('img-model-select').value;
-    const views = $('img-views-slider').value;
-    const sampling = $('img-sampling-select').value;
-    const completion = $('img-completion-select').value;
+  try {
+    if (state.inputMode === 'dtu') {
+      const scan = $('img-scan-select').value;
+      const model = $('img-model-select').value;
+      const views = $('img-views-slider').value;
+      const sampling = $('img-sampling-select').value;
+      const completion = $('img-completion-select').value;
 
-    const fd = new FormData();
-    fd.append('scan', scan);
-    fd.append('model', model);
-    fd.append('views', views);
-    fd.append('sampling', sampling);
-    fd.append('completion', completion);
-    fd.append('isolate_target', 'false');
-    fd.append('force_rerun', forceRerun ? 'true' : 'false');
-    if (sampling === 'custom') fd.append('image_names', state.selectedCustomImages.join(','));
+      const fd = new FormData();
+      fd.append('scan', scan);
+      fd.append('model', model);
+      fd.append('views', views);
+      fd.append('sampling', sampling);
+      fd.append('completion', completion);
+      fd.append('isolate_target', 'false');
+      fd.append('force_rerun', forceRerun ? 'true' : 'false');
+      if (sampling === 'custom') fd.append('image_names', state.selectedCustomImages.join(','));
 
-    setRunningUI(true, `Đang dựng ${scan} [${model}] (${views} ảnh, ${completion})...`);
-    $('img-status-box').className = 'status-banner';
-    $('img-status-text').textContent = `Đang chạy ${model} trên ${scan} (${views} ảnh)...`;
+      setRunningUI(true, `Đang dựng ${scan} [${model}] (${views} ảnh, ${completion})...`);
+      $('img-status-box').className = 'status-banner';
+      $('img-status-text').textContent = `Đang chạy ${model} trên ${scan} (${views} ảnh)...`;
 
-    const res = await fetch('/api/reconstruct_scan', { method: 'POST', body: fd }).then((r) => r.json());
-    if (res.error) { setRunningUI(false); showToast(res.error); return; }
-    if (res.cached) {
-      const st = await fetch(`/api/jobs/${res.job_id}`).then((r) => r.json());
-      applyFinishedJobToMainStage(st);
-      showToast(`Đã nạp nhanh ${scan} từ cache (<0.2s). Bấm "Chạy lại mới" nếu muốn tính lại GPU.`);
-      return;
+      const res = await fetchJson('/api/reconstruct_scan', { method: 'POST', body: fd });
+      if (res.error || !res.job_id) { setRunningUI(false); showToast(res.error || 'Không tạo được job'); return; }
+      if (res.cached) {
+        const st = await fetchJson(`/api/jobs/${encodeURIComponent(res.job_id)}`);
+        applyFinishedJobToMainStage(st);
+        showToast(`Đã nạp nhanh ${scan} từ cache (<0.2s). Bấm "Chạy lại mới" nếu muốn tính lại GPU.`);
+        return;
+      }
+      pollJob(res.job_id,
+        (st) => { $('vp-loading-text').textContent = st.message || `[${st.stage}] Đang xử lý...`; $('img-status-text').textContent = st.message || st.stage; },
+        applyFinishedJobToMainStage);
+    } else {
+      const files = $('img-upload-input').files;
+      if (!files || files.length < 2) return showToast('Vui lòng chọn ít nhất 2 ảnh chụp vật thể.');
+      const fd = new FormData();
+      fd.append('model', $('img-model-select').value);
+      fd.append('views', String(Math.min(files.length, 49)));
+      fd.append('completion', $('img-completion-select').value);
+      fd.append('target_prompt', $('img-target-prompt').value || '');
+      fd.append('isolate_target', $('img-isolate-chk').checked ? 'true' : 'false');
+      for (const f of files) fd.append('files', f);
+
+      setRunningUI(true, `Đang tách riêng vật thể & ước lượng camera COLMAP (${files.length} ảnh)...`);
+      const res = await fetchJson('/api/reconstruct', { method: 'POST', body: fd });
+      if (res.error || !res.job_id) { setRunningUI(false); showToast(res.error || 'Không tạo được job'); return; }
+      pollJob(res.job_id,
+        (st) => { $('vp-loading-text').textContent = st.message || `[${st.stage}]`; $('img-status-text').textContent = st.message || st.stage; },
+        applyFinishedJobToMainStage);
     }
-    pollJob(res.job_id,
-      (st) => { $('vp-loading-text').textContent = st.message || `[${st.stage}] Đang xử lý...`; $('img-status-text').textContent = st.message || st.stage; },
-      applyFinishedJobToMainStage);
-  } else {
-    const files = $('img-upload-input').files;
-    if (!files || files.length < 2) return showToast('Vui lòng chọn ít nhất 2 ảnh chụp vật thể.');
-    const fd = new FormData();
-    fd.append('model', $('img-model-select').value);
-    fd.append('views', String(Math.min(files.length, 49)));
-    fd.append('completion', $('img-completion-select').value);
-    fd.append('target_prompt', $('img-target-prompt').value || '');
-    fd.append('isolate_target', $('img-isolate-chk').checked ? 'true' : 'false');
-    for (const f of files) fd.append('files', f);
-
-    setRunningUI(true, `Đang tách riêng vật thể & ước lượng camera COLMAP (${files.length} ảnh)...`);
-    const res = await fetch('/api/reconstruct', { method: 'POST', body: fd }).then((r) => r.json());
-    if (res.error) { setRunningUI(false); showToast(res.error); return; }
-    pollJob(res.job_id,
-      (st) => { $('vp-loading-text').textContent = st.message || `[${st.stage}]`; $('img-status-text').textContent = st.message || st.stage; },
-      applyFinishedJobToMainStage);
+  } catch (err) {
+    setRunningUI(false);
+    $('img-status-box').className = 'status-banner err';
+    $('img-status-text').textContent = `Lỗi yêu cầu dựng 3D: ${err.message}`;
+    showToast(err.message);
   }
 }
 
@@ -427,8 +499,12 @@ $('btn-inspect-imgs').addEventListener('click', async () => {
   if (!files || !files.length) return showToast('Chọn ảnh trước khi kiểm tra.');
   const fd = new FormData();
   for (const f of files) fd.append('files', f);
-  const q = await fetch('/api/image/inspect', { method: 'POST', body: fd }).then((r) => r.json());
-  $('img-quality-box').innerHTML = `<div class="status-banner ${q.readiness === 'good' ? 'ok' : 'warn'}"><span>${q.valid_images}/${q.total_images} ảnh hợp lệ · Mờ: ${q.blurry_count} · Đa dạng góc: <strong>${q.view_diversity_score}/100</strong></span></div>`;
+  try {
+    const q = await fetchJson('/api/image/inspect', { method: 'POST', body: fd });
+    $('img-quality-box').innerHTML = `<div class="status-banner ${q.readiness === 'good' ? 'ok' : 'warn'}"><span>${Number(q.valid_images) || 0}/${Number(q.total_images) || 0} ảnh hợp lệ · Mờ: ${Number(q.blurry_count) || 0} · Đa dạng góc: <strong>${escapeHtml(q.view_diversity_score)}/100</strong></span></div>`;
+  } catch (err) {
+    showToast(err.message);
+  }
 });
 
 // Main 3D viewer controls
@@ -467,32 +543,45 @@ $('btn-run-compare').addEventListener('click', async () => {
   fd.append('sampling', 'optimal');
   fd.append('completion', 'clean_smooth');
 
-  const res = await fetch('/api/reconstruct_compare', { method: 'POST', body: fd }).then((r) => r.json());
-  ensureCompareViewports();
-  const doneMap = {};
+  try {
+    const res = await fetchJson('/api/reconstruct_compare', { method: 'POST', body: fd });
+    if (!res.jobs?.a?.job_id || !res.jobs?.b?.job_id) {
+      throw new Error(res.error || 'Phản hồi so sánh không hợp lệ');
+    }
+    ensureCompareViewports();
+    const doneMap = {};
 
-  for (const slot of ['a', 'b']) {
-    viewports[slot].hud.textContent = `Slot ${slot.toUpperCase()} · Đang dựng ${res.scan} [${res.jobs[slot].model}]...`;
-    pollJob(res.jobs[slot].job_id, () => {}, (st) => {
-      doneMap[slot] = st;
-      loadGlbIntoViewport(viewports[slot], st.glb_url, `${slot.toUpperCase()} · ${res.scan} [${res.jobs[slot].model}] (${st.metrics?.total_sec ?? '-'}s)`, true);
-      $('cmp-table-wrap').innerHTML = `
-        <table>
-          <thead><tr><th>Slot</th><th>Cảnh</th><th>Thuật toán</th><th>Acc@2mm (%)</th><th>F-score@2mm (%)</th><th>Overall (mm)</th><th>Time</th></tr></thead>
-          <tbody>
-            ${['a', 'b'].map((k) => {
-              const s = doneMap[k];
-              if (!s) return `<tr><td>${k.toUpperCase()}</td><td>${res.scan}</td><td>${res.jobs[k].model}</td><td colspan="4">Đang chạy...</td></tr>`;
-              const hm = s.error_heatmap || s.metrics?.error_heatmap || {};
-              return `<tr><td><strong>${k.toUpperCase()}</strong></td><td>${res.scan}</td><td>${res.jobs[k].model}</td><td>${hm['acc_at_2.0mm_pct'] ?? '-'}%</td><td><strong>${hm.f_score_2mm_pct ?? '-'}%</strong></td><td>${hm.overall_chamfer_mm ?? '-'}</td><td>${s.metrics?.total_sec ?? '-'}s</td></tr>`;
-            }).join('')}
-          </tbody>
-        </table>`;
-      if (doneMap.a && doneMap.b) {
-        btn.disabled = false;
-        btn.textContent = 'Chạy So sánh A ↔ B';
-      }
-    });
+    for (const slot of ['a', 'b']) {
+      viewports[slot].hud.textContent = `Slot ${slot.toUpperCase()} · Đang dựng ${res.scan} [${res.jobs[slot].model}]...`;
+      pollJob(res.jobs[slot].job_id, () => {}, (st) => {
+        doneMap[slot] = st;
+        if (st.stage !== 'error' && st.stage !== 'not_found' && st.glb_url) {
+          loadGlbIntoViewport(viewports[slot], st.glb_url, `${slot.toUpperCase()} · ${res.scan} [${res.jobs[slot].model}] (${st.metrics?.total_sec ?? '-'}s)`, true);
+        } else {
+          viewports[slot].hud.textContent = `${slot.toUpperCase()} · Lỗi: ${st.message || st.stage}`;
+        }
+        $('cmp-table-wrap').innerHTML = `
+          <table>
+            <thead><tr><th>Slot</th><th>Cảnh</th><th>Thuật toán</th><th>Acc@2mm (%)</th><th>F-score@2mm (%)</th><th>Overall (mm)</th><th>Time</th></tr></thead>
+            <tbody>
+              ${['a', 'b'].map((k) => {
+                const s = doneMap[k];
+                if (!s) return `<tr><td>${k.toUpperCase()}</td><td>${escapeHtml(res.scan)}</td><td>${escapeHtml(res.jobs[k].model)}</td><td colspan="4">Đang chạy...</td></tr>`;
+                const hm = s.error_heatmap || s.metrics?.error_heatmap || {};
+                return `<tr><td><strong>${k.toUpperCase()}</strong></td><td>${escapeHtml(res.scan)}</td><td>${escapeHtml(res.jobs[k].model)}</td><td>${escapeHtml(hm['acc_at_2.0mm_pct'] ?? '-')}%</td><td><strong>${escapeHtml(hm.f_score_2mm_pct ?? '-')}%</strong></td><td>${escapeHtml(hm.overall_chamfer_mm ?? '-')}</td><td>${escapeHtml(s.metrics?.total_sec ?? '-')}s</td></tr>`;
+              }).join('')}
+            </tbody>
+          </table>`;
+        if (doneMap.a && doneMap.b) {
+          btn.disabled = false;
+          btn.textContent = 'Chạy So sánh A ↔ B';
+        }
+      });
+    }
+  } catch (err) {
+    btn.disabled = false;
+    btn.textContent = 'Chạy So sánh A ↔ B';
+    showToast(`So sánh lỗi: ${err.message}`);
   }
 });
 
@@ -575,11 +664,11 @@ async function refreshAnalytics() {
   $('mon-algo-table').innerHTML = algos.map((a) => {
     const s = sum[a];
     return `<tr>
-      <td><strong>${s.label || a}</strong></td>
-      <td>${s.acc_1mm_pct}%</td><td>${s.acc_2mm_pct}%</td><td>${s.comp_2mm_pct}%</td>
-      <td><strong style="color:var(--green)">${s.f_score_2mm_pct}%</strong></td>
-      <td>${s['3v_overall_mm'] ?? '-'} mm</td>
-      <td>${s.vram_peak_gb} GB</td><td>${s.mean_runtime_sec}s</td>
+      <td><strong>${escapeHtml(s.label || a)}</strong></td>
+      <td>${escapeHtml(s.acc_1mm_pct)}%</td><td>${escapeHtml(s.acc_2mm_pct)}%</td><td>${escapeHtml(s.comp_2mm_pct)}%</td>
+      <td><strong style="color:var(--green)">${escapeHtml(s.f_score_2mm_pct)}%</strong></td>
+      <td>${escapeHtml(s['3v_overall_mm'] ?? '-')} mm</td>
+      <td>${escapeHtml(s.vram_peak_gb)} GB</td><td>${escapeHtml(s.mean_runtime_sec)}s</td>
     </tr>`;
   }).join('');
 

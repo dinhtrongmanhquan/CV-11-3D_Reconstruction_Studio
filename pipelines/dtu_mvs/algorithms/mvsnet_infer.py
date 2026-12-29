@@ -49,6 +49,8 @@ def run_mvsnet_classic_inference(
 ) -> dict:
     out_dir.mkdir(parents=True, exist_ok=True)
     selected = select_sparse_views(scan_dir, num_views=num_views, mode=mode, custom_ids=custom_ids, seed=seed)
+    if len(selected) < 2:
+        raise ValueError(f"MVSNetClassic requires at least 2 valid views in {scan_dir}, got {len(selected)}")
     _, _, _, _, dirs = get_camera_geometry(scan_dir, selected)
     mean_dir = np.mean([dirs[c] for c in selected], axis=0)
     mean_dir /= max(float(np.linalg.norm(mean_dir)), 1e-8)
@@ -94,15 +96,24 @@ def run_mvsnet_classic_inference(
             depth_vals = None
             for i, vid in enumerate(view_order):
                 img_s, intr_s, ext, dmin, dint = loaded[vid]
+                if i == 0:
+                    h_out, w_out = img_s.shape[:2]
+                    depth_vals = dmin + np.arange(ndepths, dtype=np.float32) * dint
+                elif img_s.shape[:2] != (h_out, w_out):
+                    sh, sw = img_s.shape[:2]
+                    img_s = np.asarray(
+                        Image.fromarray(np.clip(img_s * 255.0, 0, 255).astype(np.uint8)).resize((w_out, h_out), Image.BILINEAR),
+                        dtype=np.float32,
+                    ) / 255.0
+                    intr_s = intr_s.copy()
+                    intr_s[0, :] *= float(w_out) / max(sw, 1)
+                    intr_s[1, :] *= float(h_out) / max(sh, 1)
                 imgs_list.append(img_s)
                 intr_q = intr_s.copy()
                 intr_q[:2, :] /= 4.0
                 P = np.eye(4, dtype=np.float32)
                 P[:3, :4] = intr_q @ ext[:3, :4]
                 projs_q.append(P)
-                if i == 0:
-                    h_out, w_out = img_s.shape[:2]
-                    depth_vals = np.arange(dmin, dmin + dint * (ndepths - 0.5), dint, dtype=np.float32)[:ndepths]
 
             imgs_t = torch.from_numpy(np.stack(imgs_list, axis=0).transpose(0, 3, 1, 2)[None]).to(device)
             projs_t = torch.from_numpy(np.stack(projs_q, axis=0)[None]).to(device)
@@ -168,7 +179,7 @@ def main() -> None:
     p.add_argument("--seed", type=int, default=42)
     args = p.parse_args()
 
-    custom = [int(t.strip().replace(".jpg", "").replace(".png", "")) for t in args.image_ids.split(",") if t.strip().replace(".jpg", "").replace(".png", "").isdigit()]
+    custom = [int(Path(t.strip()).stem) for t in args.image_ids.split(",") if t.strip() and Path(t.strip()).stem.isdigit()]
     run_mvsnet_classic_inference(
         scan_dir=args.scan_dir,
         out_dir=args.out_dir,
