@@ -219,7 +219,26 @@ $('mode-btn-upload').addEventListener('click', () => setInputMode('upload'));
 
 async function initScans() {
   const res = await fetch('/api/scans').then((r) => r.json());
-  const opts = (res.scan_info || []).map((s) => `<option value="${s.name}">${s.name} (${s.total_images} ảnh)</option>`).join('');
+  const list = res.scan_info || [];
+  if ($('dtu-total-count') && list.length) $('dtu-total-count').textContent = String(list.length);
+
+  const groups = [
+    { key: 'test', label: 'Held-Out Test (22 cảnh chấm chuẩn)' },
+    { key: 'val', label: 'Official Validation (18 cảnh Laser GT)' },
+    { key: 'train', label: 'Official DTU Training (79 cảnh Laser GT)' },
+  ];
+  let opts = '';
+  for (const g of groups) {
+    const sub = list.filter((s) => (s.split || 'test') === g.key);
+    if (!sub.length) continue;
+    opts += `<optgroup label="${g.label}">` + sub.map((s) => {
+      const tag = s.split === 'test' ? 'Test' : (s.split === 'val' ? 'Val' : 'Train');
+      return `<option value="${s.name}">${s.name} · ${tag} (${s.total_images} ảnh)</option>`;
+    }).join('') + `</optgroup>`;
+  }
+  if (!opts) {
+    opts = list.map((s) => `<option value="${s.name}">${s.name} (${s.total_images} ảnh)</option>`).join('');
+  }
   $('img-scan-select').innerHTML = opts;
   $('cmp-scan').innerHTML = opts;
   if ((res.scans || []).includes('scan9')) { $('img-scan-select').value = 'scan9'; $('cmp-scan').value = 'scan9'; }
@@ -232,6 +251,7 @@ async function refreshScanThumbs() {
   const views = parseInt($('img-views-slider').value, 10) || 5;
   const mode = $('img-sampling-select').value;
   const res = await fetch(`/api/scans/${scan}/images?views=${views}&mode=${mode === 'custom' ? 'optimal' : mode}`).then((r) => r.json());
+  const urlFor = (name) => (res.url_map && res.url_map[name]) ? res.url_map[name] : `/dtu_data/${scan}/images/${name}`;
 
   state.scanTotalImages = res.total_images || 49;
   $('img-views-slider').max = String(state.scanTotalImages);
@@ -242,7 +262,7 @@ async function refreshScanThumbs() {
   const selSet = new Set(state.selectedCustomImages);
   const firstImg = state.selectedCustomImages[0] || res.all_names?.[0];
   if (firstImg) {
-    $('scan-hero-preview').src = `/dtu_data/${scan}/images/${firstImg}`;
+    $('scan-hero-preview').src = urlFor(firstImg);
     $('scan-preview-cap').textContent = `Ảnh đầu vào: ${scan} · ${state.selectedCustomImages.length} góc nhìn`;
   }
 
@@ -253,7 +273,7 @@ async function refreshScanThumbs() {
   }
 
   $('img-scan-thumbs').innerHTML = (res.all_names || [])
-    .map((n) => `<div class="thumb-item ${selSet.has(n) ? 'selected' : ''}" data-name="${n}"><img loading="lazy" src="/dtu_data/${scan}/images/${n}" alt="${n}" /><span>#${parseInt(n, 10)}</span></div>`)
+    .map((n) => `<div class="thumb-item ${selSet.has(n) ? 'selected' : ''}" data-name="${n}"><img loading="lazy" src="${urlFor(n)}" alt="${n}" /><span>#${parseInt(n, 10)}</span></div>`)
     .join('');
 
   $('img-scan-thumbs').querySelectorAll('.thumb-item').forEach((el) => {
@@ -266,7 +286,7 @@ async function refreshScanThumbs() {
       $('img-views-slider').value = String(state.selectedCustomImages.length);
       $('img-views-val').textContent = String(state.selectedCustomImages.length);
       el.classList.toggle('selected', state.selectedCustomImages.includes(n));
-      $('scan-hero-preview').src = `/dtu_data/${scan}/images/${n}`;
+      $('scan-hero-preview').src = urlFor(n);
     });
   });
 }
@@ -573,7 +593,7 @@ async function refreshAnalytics() {
         backgroundColor: palette[i % palette.length],
       })),
     },
-    options: { ...CHART_OPTS, scales: { ...CHART_OPTS.scales, y: { ...CHART_OPTS.scales.y, max: 108 } } },
+    options: { ...CHART_OPTS, scales: { ...CHART_OPTS.scales, y: { ...CHART_OPTS.scales.y, min: 0, max: 108 } } },
   });
 
   mkChart('cjs-algo-radar', {
@@ -609,7 +629,7 @@ async function refreshAnalytics() {
         labels: ['Bảo toàn vật thể', 'Bỏ bàn gỗ', 'Bỏ vật lạ cạnh', 'Độ tinh khiết 3D'],
         datasets: [{ label: 'Tỷ lệ %', data: [ip.target_preserved_pct, ip.wooden_table_removed_pct, ip.neighbor_clutter_removed_pct, ip.target_purity_pct], backgroundColor: ['#2ad776', '#38bdf8', '#f5a623', '#a78bfa'] }],
       },
-      options: { ...CHART_OPTS, scales: { ...CHART_OPTS.scales, y: { ...CHART_OPTS.scales.y, max: 112 } } },
+      options: { ...CHART_OPTS, scales: { ...CHART_OPTS.scales, y: { ...CHART_OPTS.scales.y, min: 0, max: 112 } } },
     });
   }
 }

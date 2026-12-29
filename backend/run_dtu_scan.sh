@@ -9,9 +9,14 @@ SAMPLING="${5:-optimal}"
 COMPLETION="${6:-clean_smooth}"   # clean_smooth (silky, 0 fake back-shell) | clean_strict | balanced | watertight
 IMAGE_IDS="${7:-}"
 ISOLATE_TARGET="${8:-0}"          # 0 = keep full DTU multi-object scene | 1 = RANSAC table & DBSCAN single-target isolation
+CUSTOM_SCAN_DIR="${9:-}"
 
 PROJECT_ROOT="/home/msi13/cv11_solo"
-SCAN_DIR="$PROJECT_ROOT/data_dtu/dtu_test/$SCAN"
+if [ -n "$CUSTOM_SCAN_DIR" ] && [ -d "$CUSTOM_SCAN_DIR" ]; then
+  SCAN_DIR="$CUSTOM_SCAN_DIR"
+else
+  SCAN_DIR="$PROJECT_ROOT/data_dtu/dtu_test/$SCAN"
+fi
 STATUS="$JOB_DIR/status.json"
 VIS_DIR="$JOB_DIR/vis"
 JOB_ID="$(basename "$JOB_DIR")"

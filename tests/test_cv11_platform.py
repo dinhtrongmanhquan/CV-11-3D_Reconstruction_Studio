@@ -134,8 +134,32 @@ def run_all_tests() -> None:
     assert max_vram <= 2.5, f"Peak VRAM {max_vram} GB exceeded RTX 3050 safe window!"
     ok("09/RTX3050-4GB", f"Peak benchmark VRAM = {max_vram:.2f} GB <= 2.4 GB safe ceiling")
 
+    # 10. Official DTU Training Integration (119 Scenes: 79 Train / 18 Val / 22 Test Zero-Leakage + Laser PFM 3D Reconstruction)
+    r_sc = client.get(f"{BASE_URL}/api/scans").json()
+    assert len(r_sc.get("scans", [])) == 119, f"Expected 119 DTU scenes, got {len(r_sc.get('scans', []))}"
+    cnts = r_sc.get("counts", {})
+    assert cnts.get("train") == 79 and cnts.get("val") == 18 and cnts.get("test") == 22, f"Bad split counts: {cnts}"
+    r_ds = client.get(f"{BASE_URL}/api/datasets?refresh=true").json()
+    ds119 = r_ds["datasets"]["dtu_mvs_official_119"]
+    s_tr = set(ds119["splits"]["official_train_scenes"])
+    s_va = set(ds119["splits"]["official_val_scenes"])
+    s_te = set(ds119["splits"]["official_test_scenes"])
+    assert len(s_tr) == 79 and len(s_va) == 18 and len(s_te) == 22
+    assert not (s_tr & s_va) and not (s_tr & s_te) and not (s_va & s_te), "Split overlap detected!"
+
+    # Reconstruct an official Validation scene from dtu_training (scan3) and verify Laser PFM Error Heatmap!
+    r_val3d = client.post(
+        f"{BASE_URL}/api/reconstruct_scan",
+        data={"scan": "scan3", "model": "casmvsnet_ft", "views": "3", "sampling": "optimal", "completion": "clean_smooth"},
+    ).json()
+    st_val3d = _poll(client, r_val3d["job_id"], timeout_s=180)
+    assert st_val3d["stage"] == "done" and st_val3d["fallback"] is False, f"dtu_training scan3 failed: {st_val3d}"
+    hm_val = st_val3d.get("error_heatmap") or {}
+    assert hm_val.get("f_score_2mm_pct", 0) > 40.0, f"Unexpectedly low scan3 Laser F-score: {hm_val}"
+    ok("10/OFFICIAL-DTU-119", f"119 DTU scenes (79/18/22 zero leakage) + dtu_training scan3 3D Laser F-score@2mm={hm_val.get('f_score_2mm_pct')}% OK")
+
     print("\n=====================================================================")
-    print(f"ALL {len(results)}/9 FULL CV-11 LAB ACCEPTANCE SUITES PASSED 100%!")
+    print(f"ALL {len(results)}/10 FULL CV-11 LAB ACCEPTANCE SUITES PASSED 100%!")
     print("=====================================================================")
 
 

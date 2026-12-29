@@ -38,6 +38,15 @@ from models.cas_mvsnet import CascadeMVSNet  # noqa: E402
 cudnn.benchmark = True
 
 
+def _find_scan_image(scan_dir: Path, vid: int) -> Path:
+    img_dir = scan_dir / "images"
+    for ext in (".jpg", ".png", ".jpeg"):
+        p = img_dir / f"{vid:08d}{ext}"
+        if p.exists():
+            return p
+    raise FileNotFoundError(f"Missing image for cam {vid:08d} in {img_dir}")
+
+
 def read_cam_file(filename: Path, ndepths: int = 192, interval_scale: float = 1.06):
     lines = [ln.strip() for ln in filename.read_text(encoding="utf-8").splitlines()]
     extrinsics = np.fromstring(" ".join(lines[1:5]), dtype=np.float32, sep=" ").reshape((4, 4))
@@ -299,7 +308,7 @@ def run_sparse_inference(
 
     loaded = {}
     for vid in selected:
-        img_path = scan_dir / "images" / f"{vid:08d}.jpg"
+        img_path = _find_scan_image(scan_dir, vid)
         cam_path = scan_dir / "cams" / f"{vid:08d}_cam.txt"
         img_rgb = np.array(Image.open(img_path).convert("RGB"), dtype=np.float32) / 255.0
         intr_full, ext, dmin, dint = read_cam_file(cam_path, ndepths=192, interval_scale=interval_scale)
@@ -328,7 +337,10 @@ def run_sparse_inference(
             sys.path.insert(0, str(root_dir))
         from pipelines.dtu_mvs.algorithms.depth_refiner import MVSDepthRefinerNet
         rsd = torch.load(str(refiner_ckpt), map_location="cpu", weights_only=False)
-        refiner = MVSDepthRefinerNet(base_ch=int(rsd.get("base_ch", 24))).to(device)
+        refiner = MVSDepthRefinerNet(
+            base_ch=int(rsd.get("base_ch", 24)),
+            max_delta_mm=float(rsd.get("max_delta_mm", 25.0)),
+        ).to(device)
         refiner.load_state_dict(rsd["model"], strict=True)
         refiner.eval()
 
@@ -393,10 +405,9 @@ def run_sparse_inference(
             if refiner is not None:
                 dmin_t = torch.tensor([[[[float(dmin)]]]], device=device, dtype=torch.float32)
                 dmax_t = torch.tensor([[[[dmax_v]]]], device=device, dtype=torch.float32)
-                with torch.amp.autocast("cuda", enabled=torch.cuda.is_available()):
-                    ref_d, inl_logits = refiner(imgs_t[:, 0], depth_t[None, None], prob_t[None, None], dmin_t, dmax_t)
+                ref_d, inl_logits = refiner(imgs_t[:, 0], depth_t[None, None], prob_t[None, None], dmin_t, dmax_t)
                 depth_t = ref_d[0, 0].float()
-                prob_t = (0.50 * prob_t + 0.50 * torch.sigmoid(inl_logits[0, 0].float())).clamp(0.0, 1.0)
+                prob_t = (0.65 * prob_t + 0.35 * torch.sigmoid(inl_logits[0, 0].float())).clamp(0.0, 1.0)
 
             depth_est = depth_t.detach().cpu().numpy().astype(np.float32)
             prob_est = prob_t.detach().cpu().numpy().astype(np.float32)

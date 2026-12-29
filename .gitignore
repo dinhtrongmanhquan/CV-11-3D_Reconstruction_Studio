@@ -1,5 +1,9 @@
 # Large datasets, caches, job artifacts, and model binaries (kept on D:, excluded from Git)
 data_dtu/
+dtu_training/
+*.rar
+*.zip
+*.tar.gz
 datasets/animals/raw/
 datasets/animals/processed/
 checkpoints/

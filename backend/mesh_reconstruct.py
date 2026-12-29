@@ -838,12 +838,20 @@ def reconstruct_mesh_from_sparse(
     smooth_iters = 7 if completion == "clean_smooth" else (4 if completion in ("balanced", "watertight") else 3)
     o3d_mesh = o3d_mesh.filter_smooth_taubin(number_of_iterations=smooth_iters, lambda_filter=0.5, mu=-0.53)
 
-    # Auto-discover local DTU 49v proxy GT for Error Heatmap if scan matches
+    # Auto-discover Official DTU Laser PFM GT (any of 119 scans!) or fallback to local 49v proxy GT for Error Heatmap
     auto_gt = gt_ply
-    if auto_gt is None and meta.get("scan", "").startswith("scan"):
-        cand_gt = BASE_DIR / "data_dtu" / "ml_dataset" / "complete_ply" / f"{meta['scan']}_49v.ply"
-        if cand_gt.exists():
-            auto_gt = cand_gt
+    raw_scan = meta.get("scan", "")
+    clean_scan = raw_scan.split("_L")[0] if "_L" in raw_scan else raw_scan
+    if auto_gt is None and clean_scan.startswith("scan"):
+        try:
+            from pipelines.dtu_mvs.dtu_official_loader import ensure_laser_gt_point_cloud
+            auto_gt = ensure_laser_gt_point_cloud(clean_scan)
+        except Exception:
+            auto_gt = None
+        if auto_gt is None:
+            cand_gt = BASE_DIR / "data_dtu" / "ml_dataset" / "complete_ply" / f"{clean_scan}_49v.ply"
+            if cand_gt.exists():
+                auto_gt = cand_gt
 
     glb_stats = _export_double_sided_glb(
         o3d_mesh,

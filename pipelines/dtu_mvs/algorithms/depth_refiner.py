@@ -106,7 +106,10 @@ def refine_infer_directory(infer_dir: Path, ckpt_path: Path, vis_dir: Path | Non
 
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
     sd = torch.load(str(ckpt_path), map_location="cpu", weights_only=False)
-    model = MVSDepthRefinerNet(base_ch=int(sd.get("base_ch", 24))).to(device)
+    model = MVSDepthRefinerNet(
+        base_ch=int(sd.get("base_ch", 24)),
+        max_delta_mm=float(sd.get("max_delta_mm", 25.0)),
+    ).to(device)
     model.load_state_dict(sd["model"], strict=True)
     model.eval()
 
@@ -129,13 +132,13 @@ def refine_infer_directory(infer_dir: Path, ckpt_path: Path, vis_dir: Path | Non
             dmin_t = torch.tensor([[[[dmin]]]], device=device, dtype=torch.float32)
             dmax_t = torch.tensor([[[[dmax]]]], device=device, dtype=torch.float32)
 
-            with torch.amp.autocast("cuda", enabled=torch.cuda.is_available()):
-                ref_d, inl_logits = model(rgb_t, dep_t, prb_t, dmin_t, dmax_t)
+            # Pure FP32 refiner forward preserves sub-millimeter depth precision at 750mm!
+            ref_d, inl_logits = model(rgb_t, dep_t, prb_t, dmin_t, dmax_t)
             ref_d_np = ref_d[0, 0].float().cpu().numpy().astype(np.float32)
             inl_prob = torch.sigmoid(inl_logits)[0, 0].float().cpu().numpy().astype(np.float32)
 
             # Combine raw photometric confidence with learned inlier score (sharply suppresses flying pixels!)
-            clean_prob = np.clip(0.50 * prob + 0.50 * inl_prob, 0.0, 1.0).astype(np.float32)
+            clean_prob = np.clip(0.65 * prob + 0.35 * inl_prob, 0.0, 1.0).astype(np.float32)
             np.save(infer_dir / f"depth_{vid:08d}.npy", ref_d_np)
             np.save(infer_dir / f"prob_{vid:08d}.npy", clean_prob)
 

@@ -545,5 +545,232 @@
     },
     "notes": "SparseSurf (AAAI 2026) integrated from miya-oi/SparseSurf (vismvsnet.pt + SGTA/PFEGC)",
     "error": null
+  },
+  {
+    "exp_id": "official_dtu_laser_train_20261229_230705_be21",
+    "timestamp": "2026-12-29 23:07:05",
+    "branch": "official_dtu_laser_train",
+    "model": "CasMVSNet-Official79-LaserFT",
+    "code_commit": "308620a",
+    "checkpoint": "/mnt/d/học/thigiacmaytinh/cv11_solo/checkpoints/casmvsnet_iterative_best.ckpt",
+    "dataset": "Official-DTU-MVS-Training-LaserPFM",
+    "split": "train=79 official scans (lights 1..6), val=18 official scans (ZERO overlap with 22 test scans)",
+    "config": {
+      "rounds": 3,
+      "epochs": 6,
+      "bn_frozen": true,
+      "grad_accum": 4,
+      "amp_bf16": true
+    },
+    "seed": 42,
+    "gpu": "NVIDIA GeForce RTX 3050 Laptop GPU",
+    "vram_peak_gb": 1.9,
+    "runtime_sec": 668.8,
+    "metrics": {
+      "baseline_val_mae_mm": 4.901,
+      "best_val_mae_mm": 4.459,
+      "mae_improvement_pct": 9.02,
+      "baseline_val_acc2mm_pct": 77.55,
+      "best_val_acc2mm_pct": 77.68
+    },
+    "notes": "Official 79-scan DTU Laser PFM sparse-view fine-tuning with BN freeze & exact s3[0::4,0::4] sub-pixel supervision",
+    "error": null
+  },
+  {
+    "exp_id": "official_dtu_laser_train_20261229_231912_847b",
+    "timestamp": "2026-12-29 23:19:12",
+    "branch": "official_dtu_laser_train",
+    "model": "MVSNetClassic-Official79-12ep",
+    "code_commit": "308620a",
+    "checkpoint": "/mnt/d/học/thigiacmaytinh/cv11_solo/checkpoints/mvsnet_sparse_finetuned.ckpt",
+    "dataset": "Official-DTU-MVS-Training-LaserPFM",
+    "split": "train=79 official scans (lights 1..6), val=18 official scans (ZERO overlap with 22 test scans)",
+    "config": {
+      "rounds": 3,
+      "epochs": 12,
+      "resolution": "384x288",
+      "edge_loss": 0.25
+    },
+    "seed": 42,
+    "gpu": "NVIDIA GeForce RTX 3050 Laptop GPU",
+    "vram_peak_gb": 0.69,
+    "runtime_sec": 725.7,
+    "metrics": {
+      "best_val_mae_mm": 11.07,
+      "best_val_acc2mm_pct": 44.44
+    },
+    "notes": "MVSNetClassic trained across all 79 official DTU training scenes with true Laser PFM depth supervision",
+    "error": null
+  },
+  {
+    "exp_id": "official_dtu_laser_train_20261229_233008_61d9",
+    "timestamp": "2026-12-29 23:30:08",
+    "branch": "official_dtu_laser_train",
+    "model": "MVSDepthRefinerNet-Official79",
+    "code_commit": "308620a",
+    "checkpoint": "/mnt/d/học/thigiacmaytinh/cv11_solo/checkpoints/depth_refiner_best.ckpt",
+    "dataset": "Official-DTU-MVS-Training-LaserPFM",
+    "split": "train=79 official scans (158 views), val=18 official scans (36 views), ZERO test overlap",
+    "config": {
+      "rounds": 3,
+      "epochs": 18,
+      "max_delta_mm": 12.0,
+      "fp32_depth": true
+    },
+    "seed": 42,
+    "gpu": "NVIDIA GeForce RTX 3050 Laptop GPU",
+    "vram_peak_gb": 0.84,
+    "runtime_sec": 475.6,
+    "metrics": {
+      "raw_val_mae_mm": 4.459,
+      "refined_val_mae_mm": 4.412,
+      "inlier_outlier_f1_pct": 87.53
+    },
+    "notes": "FP32 residual depth refiner & outlier rejection trained on 79 official DTU Laser PFM scans",
+    "error": null
+  },
+  {
+    "exp_id": "cv_6algo_official_laser_benchmark_20261229_235923_3c56",
+    "timestamp": "2026-12-29 23:59:23",
+    "branch": "cv_6algo_official_laser_benchmark",
+    "model": "casmvsnet_refined",
+    "code_commit": "308620a",
+    "checkpoint": "",
+    "dataset": "Official-DTU-Laser-PFM-GT",
+    "split": "train=79,val=18,held_out_test=['scan9', 'scan24', 'scan114'] (clean_strict)",
+    "config": {},
+    "seed": 42,
+    "gpu": "NVIDIA GeForce RTX 3050 Laptop GPU",
+    "vram_peak_gb": 1.96,
+    "runtime_sec": 23.83,
+    "metrics": {
+      "acc_1mm_pct": 71.25,
+      "acc_2mm_pct": 89.47,
+      "comp_2mm_pct": 63.71,
+      "f_score_2mm_pct": 72.99,
+      "3v_overall_mm": 1.5983
+    },
+    "notes": "Official DTU 119-scene protocol (79 train / 18 val / 22 test) evaluated on fused Laser PFM 3D GT",
+    "error": null
+  },
+  {
+    "exp_id": "cv_6algo_official_laser_benchmark_20261229_235923_5aa4",
+    "timestamp": "2026-12-29 23:59:23",
+    "branch": "cv_6algo_official_laser_benchmark",
+    "model": "casmvsnet_ft",
+    "code_commit": "308620a",
+    "checkpoint": "",
+    "dataset": "Official-DTU-Laser-PFM-GT",
+    "split": "train=79,val=18,held_out_test=['scan9', 'scan24', 'scan114'] (clean_strict)",
+    "config": {},
+    "seed": 42,
+    "gpu": "NVIDIA GeForce RTX 3050 Laptop GPU",
+    "vram_peak_gb": 1.96,
+    "runtime_sec": 21.46,
+    "metrics": {
+      "acc_1mm_pct": 73.15,
+      "acc_2mm_pct": 89.53,
+      "comp_2mm_pct": 63.98,
+      "f_score_2mm_pct": 73.17,
+      "3v_overall_mm": 1.55
+    },
+    "notes": "Official DTU 119-scene protocol (79 train / 18 val / 22 test) evaluated on fused Laser PFM 3D GT",
+    "error": null
+  },
+  {
+    "exp_id": "cv_6algo_official_laser_benchmark_20261229_235923_834f",
+    "timestamp": "2026-12-29 23:59:23",
+    "branch": "cv_6algo_official_laser_benchmark",
+    "model": "casmvsnet",
+    "code_commit": "308620a",
+    "checkpoint": "",
+    "dataset": "Official-DTU-Laser-PFM-GT",
+    "split": "train=79,val=18,held_out_test=['scan9', 'scan24', 'scan114'] (clean_strict)",
+    "config": {},
+    "seed": 42,
+    "gpu": "NVIDIA GeForce RTX 3050 Laptop GPU",
+    "vram_peak_gb": 1.96,
+    "runtime_sec": 21.98,
+    "metrics": {
+      "acc_1mm_pct": 74.4,
+      "acc_2mm_pct": 90.15,
+      "comp_2mm_pct": 63.32,
+      "f_score_2mm_pct": 72.93,
+      "3v_overall_mm": 1.5699
+    },
+    "notes": "Official DTU 119-scene protocol (79 train / 18 val / 22 test) evaluated on fused Laser PFM 3D GT",
+    "error": null
+  },
+  {
+    "exp_id": "cv_6algo_official_laser_benchmark_20261229_235923_0aa7",
+    "timestamp": "2026-12-29 23:59:23",
+    "branch": "cv_6algo_official_laser_benchmark",
+    "model": "sparsesurf",
+    "code_commit": "308620a",
+    "checkpoint": "",
+    "dataset": "Official-DTU-Laser-PFM-GT",
+    "split": "train=79,val=18,held_out_test=['scan9', 'scan24', 'scan114'] (clean_strict)",
+    "config": {},
+    "seed": 42,
+    "gpu": "NVIDIA GeForce RTX 3050 Laptop GPU",
+    "vram_peak_gb": 0.51,
+    "runtime_sec": 17.07,
+    "metrics": {
+      "acc_1mm_pct": 77.32,
+      "acc_2mm_pct": 96.89,
+      "comp_2mm_pct": 42.83,
+      "f_score_2mm_pct": 57.54,
+      "3v_overall_mm": 2.0212
+    },
+    "notes": "Official DTU 119-scene protocol (79 train / 18 val / 22 test) evaluated on fused Laser PFM 3D GT",
+    "error": null
+  },
+  {
+    "exp_id": "cv_6algo_official_laser_benchmark_20261229_235924_e39d",
+    "timestamp": "2026-12-29 23:59:24",
+    "branch": "cv_6algo_official_laser_benchmark",
+    "model": "patchmatch",
+    "code_commit": "308620a",
+    "checkpoint": "",
+    "dataset": "Official-DTU-Laser-PFM-GT",
+    "split": "train=79,val=18,held_out_test=['scan9', 'scan24', 'scan114'] (clean_strict)",
+    "config": {},
+    "seed": 42,
+    "gpu": "NVIDIA GeForce RTX 3050 Laptop GPU",
+    "vram_peak_gb": 0.46,
+    "runtime_sec": 13.09,
+    "metrics": {
+      "acc_1mm_pct": 72.45,
+      "acc_2mm_pct": 94.45,
+      "comp_2mm_pct": 31.5,
+      "f_score_2mm_pct": 43.24,
+      "3v_overall_mm": 2.6336
+    },
+    "notes": "Official DTU 119-scene protocol (79 train / 18 val / 22 test) evaluated on fused Laser PFM 3D GT",
+    "error": null
+  },
+  {
+    "exp_id": "cv_6algo_official_laser_benchmark_20261229_235924_30f6",
+    "timestamp": "2026-12-29 23:59:24",
+    "branch": "cv_6algo_official_laser_benchmark",
+    "model": "mvsnet",
+    "code_commit": "308620a",
+    "checkpoint": "",
+    "dataset": "Official-DTU-Laser-PFM-GT",
+    "split": "train=79,val=18,held_out_test=['scan9', 'scan24', 'scan114'] (clean_strict)",
+    "config": {},
+    "seed": 42,
+    "gpu": "NVIDIA GeForce RTX 3050 Laptop GPU",
+    "vram_peak_gb": 0.48,
+    "runtime_sec": 13.46,
+    "metrics": {
+      "acc_1mm_pct": 36.34,
+      "acc_2mm_pct": 67.2,
+      "comp_2mm_pct": 39.5,
+      "f_score_2mm_pct": 49.01,
+      "3v_overall_mm": 2.8488
+    },
+    "notes": "Official DTU 119-scene protocol (79 train / 18 val / 22 test) evaluated on fused Laser PFM 3D GT",
+    "error": null
   }
 ]

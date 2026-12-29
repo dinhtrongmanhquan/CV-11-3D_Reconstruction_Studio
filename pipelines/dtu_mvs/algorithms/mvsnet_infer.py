@@ -22,6 +22,7 @@ if str(BASE_DIR) not in sys.path:
     sys.path.insert(0, str(BASE_DIR))
 
 from backend.mvs_infer_sparse import (  # noqa: E402
+    _find_scan_image,
     get_camera_geometry,
     read_cam_file,
     save_step_visuals,
@@ -58,7 +59,7 @@ def run_mvsnet_classic_inference(
 
     loaded = {}
     for vid in selected:
-        img_path = scan_dir / "images" / f"{vid:08d}.jpg"
+        img_path = _find_scan_image(scan_dir, vid)
         cam_path = scan_dir / "cams" / f"{vid:08d}_cam.txt"
         img_rgb = np.array(Image.open(img_path).convert("RGB"), dtype=np.float32) / 255.0
         intr_full, ext, dmin, dint = read_cam_file(cam_path, ndepths=ndepths, interval_scale=interval_scale)

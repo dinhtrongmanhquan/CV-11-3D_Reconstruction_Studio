@@ -27,6 +27,7 @@ from core.config import (
     CASMVS_CKPT,
     DATASETS_DIR,
     DTU_TEST_DIR,
+    DTU_TRAIN_DIR,
     EXPERIMENTS_DIR,
     FALLBACK_DIR,
     FRONTEND_DIR,
@@ -39,6 +40,10 @@ from core.config import (
 )
 from core.gpu_scheduler import GPU_SCHEDULER
 from core.job_manager import JOB_MANAGER
+from pipelines.dtu_mvs.dtu_official_loader import (
+    list_all_119_dtu_scenes,
+    materialize_official_scan_dir,
+)
 from pipelines.dtu_mvs.image_quality import inspect_image_set
 from backend.routers.animal_router import router as animal_router
 from backend.routers.system_router import router as system_router
@@ -74,6 +79,8 @@ app.mount("/jobs", StaticFiles(directory=JOBS_DIR), name="jobs")
 app.mount("/fallback", StaticFiles(directory=FALLBACK_DIR), name="fallback")
 if DTU_TEST_DIR.exists():
     app.mount("/dtu_data", StaticFiles(directory=DTU_TEST_DIR), name="dtu_data")
+if (DTU_TRAIN_DIR / "Rectified").exists():
+    app.mount("/dtu_train_rect", StaticFiles(directory=DTU_TRAIN_DIR / "Rectified"), name="dtu_train_rect")
 if EXPERIMENTS_DIR.exists():
     app.mount("/experiments", StaticFiles(directory=EXPERIMENTS_DIR), name="experiments")
 ANIMAL_PROC_DIR = DATASETS_DIR / "animals" / "processed"
@@ -92,6 +99,18 @@ def _safe_child(base: Path, name: str) -> Path | None:
         return None
     p = (base / name).resolve()
     return p if p.is_relative_to(base.resolve()) else None
+
+
+def _resolve_any_dtu_scan_dir(scan_name: str, light_idx: int = 3) -> Path | None:
+    if not scan_name or not _SAFE_TOKEN_RE.match(scan_name) or not scan_name.startswith("scan"):
+        return None
+    return materialize_official_scan_dir(scan_name, light_idx=light_idx)
+
+
+def _scan_image_url(scan_name: str, vid: int, light_idx: int = 3) -> str:
+    if light_idx == 3 and (DTU_TEST_DIR / scan_name / "images" / f"{vid:08d}.jpg").exists():
+        return f"/dtu_data/{scan_name}/images/{vid:08d}.jpg"
+    return f"/dtu_train_rect/{scan_name}_train/rect_{vid + 1:03d}_{max(0, min(int(light_idx), 6))}_r5000.png"
 
 
 def _pick_fallback_file(model: str, views: int) -> Path | None:
@@ -299,7 +318,15 @@ async def _run_job_guarded(
 
 
 async def _run_dtu_scan_guarded(
-    job_dir: Path, scan: str, model: str, views: int, sampling: str, completion: str, image_ids: str, isolate_target: bool = True
+    job_dir: Path,
+    scan: str,
+    model: str,
+    views: int,
+    sampling: str,
+    completion: str,
+    image_ids: str,
+    isolate_target: bool = True,
+    scan_dir_override: Path | None = None,
 ) -> None:
     job_id = job_dir.name
     t0 = time.time()
@@ -323,6 +350,7 @@ async def _run_dtu_scan_guarded(
             completion,
             image_ids,
             "1" if isolate_target else "0",
+            str(scan_dir_override) if scan_dir_override is not None else "",
             cwd=str(BASE_DIR),
             env=env,
             stdout=asyncio.subprocess.PIPE,
@@ -381,35 +409,42 @@ def get_metrics():
 
 
 @app.get("/api/scans")
-def list_scans():
-    if not DTU_TEST_DIR.exists():
-        return {"scans": [], "scan_info": []}
-    names = sorted(
-        (p.name for p in DTU_TEST_DIR.iterdir() if p.is_dir() and p.name.startswith("scan")),
-        key=lambda s: int(s.replace("scan", "")) if s.replace("scan", "").isdigit() else 9999,
-    )
-    info = [{"name": n, "total_images": len(_valid_scan_cam_ids(DTU_TEST_DIR / n))} for n in names]
-    return {"scans": names, "scan_info": info}
+def list_scans(split: str = "all"):
+    all_scenes = list_all_119_dtu_scenes()
+    if split in ("test", "val", "train"):
+        all_scenes = [s for s in all_scenes if s["split"] == split]
+    names = [s["name"] for s in all_scenes]
+    counts = {
+        "total": len(all_scenes),
+        "test": sum(1 for s in all_scenes if s["split"] == "test"),
+        "val": sum(1 for s in all_scenes if s["split"] == "val"),
+        "train": sum(1 for s in all_scenes if s["split"] == "train"),
+    }
+    return {"scans": names, "scan_info": all_scenes, "counts": counts}
 
 
 @app.get("/api/scans/{scan_name}/images")
-def scan_images(scan_name: str, views: int = 3, mode: str = "optimal"):
-    scan_dir = _safe_child(DTU_TEST_DIR, scan_name)
+def scan_images(scan_name: str, views: int = 3, mode: str = "optimal", light: int = 3):
+    scan_dir = _resolve_any_dtu_scan_dir(scan_name, light_idx=light)
     valid_ids = _valid_scan_cam_ids(scan_dir) if scan_dir else []
     if not valid_ids:
-        return {"scan": scan_name, "total_images": 0, "all_names": [], "selected_names": [], "selected_ids": []}
+        return {"scan": scan_name, "total_images": 0, "all_names": [], "all_urls": [], "selected_names": [], "selected_ids": []}
     all_names = [f"{cid:08d}.jpg" for cid in valid_ids]
+    all_urls = [_scan_image_url(scan_name, cid, light_idx=light) for cid in valid_ids]
     clamped = max(2, min(int(views), len(valid_ids)))
     picked_ids = _select_dtu_preview_ids(scan_dir, views=clamped, mode=mode)
     picked_names = [f"{cid:08d}.jpg" for cid in picked_ids]
     return {
         "scan": scan_name,
         "mode": mode,
+        "light": light,
         "total_images": len(valid_ids),
         "all_names": all_names,
+        "all_urls": all_urls,
+        "url_map": {f"{cid:08d}.jpg": _scan_image_url(scan_name, cid, light_idx=light) for cid in valid_ids},
         "selected_names": picked_names,
         "selected_ids": picked_ids,
-        "images": [f"/dtu_data/{scan_name}/images/{name}" for name in picked_names],
+        "images": [_scan_image_url(scan_name, cid, light_idx=light) for cid in picked_ids],
     }
 
 
@@ -444,8 +479,9 @@ async def reconstruct_scan(
     image_names: str = Form(""),
     isolate_target: bool = Form(False),
     force_rerun: bool = Form(False),
+    light: int = Form(3),
 ):
-    scan_dir = _safe_child(DTU_TEST_DIR, scan)
+    scan_dir = _resolve_any_dtu_scan_dir(scan, light_idx=light)
     valid_ids = _valid_scan_cam_ids(scan_dir) if scan_dir else []
     if not valid_ids:
         return JSONResponse({"error": f"Không tìm thấy {scan}"}, status_code=404)
@@ -466,7 +502,7 @@ async def reconstruct_scan(
     if image_ids_str:
         views = len(parsed_ids)
 
-    cache_key = f"{scan}|{model}|{views}|{sampling}|{completion}|{image_ids_str}|{int(isolate_target)}"
+    cache_key = f"{scan}|L{light}|{model}|{views}|{sampling}|{completion}|{image_ids_str}|{int(isolate_target)}"
     if not force_rerun and cache_key in _DTU_RESULT_CACHE:
         cached_id = _DTU_RESULT_CACHE[cache_key]
         if (JOBS_DIR / cached_id / "result.glb").exists() and (JOBS_DIR / cached_id / "status.json").exists():
@@ -475,11 +511,11 @@ async def reconstruct_scan(
     job_id, job_dir = JOB_MANAGER.create_job(
         job_type="image",
         title=f"{scan} [{model}] ({views}v · {completion})",
-        params={"scan": scan, "model": model, "views": views, "sampling": sampling, "completion": completion, "isolate_target": isolate_target},
+        params={"scan": scan, "light": light, "model": model, "views": views, "sampling": sampling, "completion": completion, "isolate_target": isolate_target},
     )
 
     async def _run_and_cache() -> None:
-        await _run_dtu_scan_guarded(job_dir, scan, model, views, sampling, completion, image_ids_str, isolate_target)
+        await _run_dtu_scan_guarded(job_dir, scan, model, views, sampling, completion, image_ids_str, isolate_target, scan_dir_override=scan_dir)
         st = JOB_MANAGER.get_status(job_id)
         if st.get("stage") == "done" and not st.get("fallback"):
             _DTU_RESULT_CACHE[cache_key] = job_id
@@ -496,9 +532,10 @@ async def reconstruct_compare(
     views: int = Form(5),
     sampling: str = Form("optimal"),
     completion: str = Form("clean_smooth"),
+    light: int = Form(3),
 ):
     """Launch two MVS algorithms sequentially (GPU-locked) on the exact same scan & views for synced 3D comparison."""
-    scan_dir = _safe_child(DTU_TEST_DIR, scan)
+    scan_dir = _resolve_any_dtu_scan_dir(scan, light_idx=light)
     valid_ids = _valid_scan_cam_ids(scan_dir) if scan_dir else []
     if not valid_ids:
         return JSONResponse({"error": f"Không tìm thấy {scan}"}, status_code=404)
@@ -511,9 +548,9 @@ async def reconstruct_compare(
         jid, jdir = JOB_MANAGER.create_job(
             job_type="image",
             title=f"Compare {scan} [{m}] ({views}v)",
-            params={"scan": scan, "model": m, "views": views, "sampling": sampling, "completion": completion},
+            params={"scan": scan, "light": light, "model": m, "views": views, "sampling": sampling, "completion": completion},
         )
-        asyncio.create_task(_run_dtu_scan_guarded(jdir, scan, m, views, sampling, completion, "", False))
+        asyncio.create_task(_run_dtu_scan_guarded(jdir, scan, m, views, sampling, completion, "", False, scan_dir_override=scan_dir))
         jobs[slot] = {"job_id": jid, "model": m, "status_url": f"/api/jobs/{jid}"}
     return {"scan": scan, "views": views, "jobs": jobs}
 
