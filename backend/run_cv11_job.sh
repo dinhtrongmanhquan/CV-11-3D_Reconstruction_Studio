@@ -2,7 +2,7 @@
 set -u
 
 JOB_DIR="$1"
-MODEL="${2:-casmvsnet}"           # casmvsnet | casmvsnet_refined | casmvsnet_ft | patchmatch | mvsnet
+MODEL="${2:-casmvsnet}"           # casmvsnet | casmvsnet_refined | casmvsnet_ft | sparsesurf | patchmatch | mvsnet
 VIEWS="${3:-5}"
 COMPLETION="${4:-clean_smooth}"   # clean_smooth | clean_strict | strict | balanced | watertight
 TARGET_PROMPT="${5:-}"            # Optional text prompt: e.g. "dog", "bottle", "chair", "mô hình"
@@ -165,6 +165,9 @@ MVS_ARGS=(
 
 if [ "$MODEL" = "patchmatch" ]; then
   "$CAS_PY" "$PROJECT_ROOT/pipelines/dtu_mvs/algorithms/patchmatch_mvs.py" "${MVS_ARGS[@]}" > "$JOB_DIR/mvs.log" 2>&1
+  MVS_RC=$?
+elif [ "$MODEL" = "sparsesurf" ]; then
+  "$CAS_PY" "$PROJECT_ROOT/pipelines/dtu_mvs/algorithms/sparsesurf_mvs.py" "${MVS_ARGS[@]}" > "$JOB_DIR/mvs.log" 2>&1
   MVS_RC=$?
 elif [ "$MODEL" = "mvsnet" ] && [ -s "$MVSNET_CKPT" ]; then
   "$CAS_PY" "$PROJECT_ROOT/pipelines/dtu_mvs/algorithms/mvsnet_infer.py" "${MVS_ARGS[@]}" --ckpt "$MVSNET_CKPT" --max-w 384 --max-h 288 > "$JOB_DIR/mvs.log" 2>&1

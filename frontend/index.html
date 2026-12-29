@@ -338,6 +338,7 @@
                 <label class="field">Thuật toán MVS</label>
                 <select id="img-model-select">
                   <option value="casmvsnet">CasMVSNet (Đẹp & Nhanh nhất)</option>
+                  <option value="sparsesurf">SparseSurf (AAAI 2026 · 0.41 GB)</option>
                   <option value="casmvsnet_refined">CasMVSNet + Refiner AI</option>
                   <option value="casmvsnet_ft">CasMVSNet-FT (Học lặp)</option>
                   <option value="patchmatch">PatchmatchMVS (CUDA 0.46 GB)</option>
@@ -433,13 +434,15 @@
               <option value="5" selected>5 ảnh</option>
               <option value="10">10 ảnh</option>
             </select>
-            <select id="cmp-model-a" style="width:175px;">
+            <select id="cmp-model-a" style="width:190px;">
               <option value="casmvsnet" selected>A: CasMVSNet (Best)</option>
+              <option value="sparsesurf">A: SparseSurf (AAAI 2026)</option>
               <option value="casmvsnet_refined">A: CasMVSNet + Refiner</option>
               <option value="casmvsnet_ft">A: CasMVSNet-FT</option>
             </select>
-            <select id="cmp-model-b" style="width:175px;">
-              <option value="patchmatch" selected>B: PatchmatchMVS</option>
+            <select id="cmp-model-b" style="width:190px;">
+              <option value="sparsesurf" selected>B: SparseSurf (AAAI 2026)</option>
+              <option value="patchmatch">B: PatchmatchMVS</option>
               <option value="mvsnet">B: MVSNetClassic</option>
               <option value="casmvsnet_refined">B: CasMVSNet + Refiner</option>
             </select>

@@ -73,6 +73,7 @@ def system_status():
             "casmvsnet_iter_ft": CASMVS_FT_CKPT.exists(),
             "depth_refiner_net": REFINER_CKPT.exists(),
             "mvsnet_classic_iter": MVSNET_CKPT.exists(),
+            "sparsesurf_aaai2026": (Path.home() / "cv11_repos" / "SparseSurf" / "utils" / "vismvsnet.pt").exists(),
             "patchmatch_cuda": True,
             "yolov8_seg": YOLO_SEG_WEIGHTS.exists(),
             "target_isolator_3d": True,

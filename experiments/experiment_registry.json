@@ -521,5 +521,29 @@
     },
     "notes": "Full multi-algorithm percentage benchmark (clean_strict non-patched geometry)",
     "error": null
+  },
+  {
+    "exp_id": "cv_6algo_benchmark_20261229_090619_59b1",
+    "timestamp": "2026-12-29 09:06:19",
+    "branch": "cv_6algo_benchmark",
+    "model": "sparsesurf",
+    "code_commit": "10d0ea2",
+    "checkpoint": "",
+    "dataset": "DTU-Local-49v-Proxy",
+    "split": "held_out_test=['scan9', 'scan24', 'scan114'] (clean_strict)",
+    "config": {},
+    "seed": 42,
+    "gpu": "NVIDIA GeForce RTX 3050 Laptop GPU",
+    "vram_peak_gb": 0.51,
+    "runtime_sec": 34.84,
+    "metrics": {
+      "acc_1mm_pct": 94.21,
+      "acc_2mm_pct": 99.31,
+      "comp_2mm_pct": 28.92,
+      "f_score_2mm_pct": 44.07,
+      "3v_overall_mm": 2.1397
+    },
+    "notes": "SparseSurf (AAAI 2026) integrated from miya-oi/SparseSurf (vismvsnet.pt + SGTA/PFEGC)",
+    "error": null
   }
 ]

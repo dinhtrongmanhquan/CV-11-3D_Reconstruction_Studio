@@ -10,7 +10,7 @@
 ## 2. Cam kết Học máy Lặp & Đánh giá Khoa học
 - **Chống rò rỉ dữ liệu tuyệt đối:** Mọi vòng huấn luyện (`CasMVSNet-FT`, `MVSNetClassic`, `MVSDepthRefinerNet`) chỉ dùng `local_train_scans` (`scan4,10,11,12,13,15,23`) và chọn mô hình trên `val` (`scan29`); **tuyệt đối không chạm** 3 cảnh held-out `scan9, scan24, scan114`.
 - **Học lặp cải tiến thật:** Ghi nhận chi tiết từng vòng/epoch (`Loss`, `MAE mm`, `<2mm %`, `<4mm %`, `VRAM GB`) và chỉ giữ checkpoint tốt nhất theo validation.
-- **So sánh đa thuật toán bằng chỉ số %:** Đánh giá công bằng 4 thuật toán (`CasMVSNet-FT`, `CasMVSNet-Pretrained`, `PatchmatchMVS-CUDA`, `MVSNetClassic-Iterative`) kèm `Accuracy@1mm (%)`, `Accuracy@2mm (%)`, `Completeness@2mm (%)`, `F-score@2mm (%)`, `Overall Chamfer (mm)`, `VRAM`, `Runtime`.
+- **So sánh đa thuật toán bằng chỉ số %:** Đánh giá công bằng 6 thuật toán (`CasMVSNet Base`, `CasMVSNet + Refiner`, `CasMVSNet-FT`, `SparseSurf (AAAI 2026)`, `MVSNetClassic-Iterative`, `PatchmatchMVS-CUDA`) kèm `Accuracy@1mm (%)`, `Accuracy@2mm (%)`, `Completeness@2mm (%)`, `F-score@2mm (%)`, `Overall Chamfer (mm)`, `VRAM`, `Runtime`.
 
 ## 3. Cam kết Phần cứng & Mã nguồn
 - **RTX 3050 Laptop 4 GB VRAM:** Đỉnh VRAM mọi pipeline/huấn luyện giữ an toàn `<= 2.4 GB`, toàn bộ cache đặt tại `D:\học\thigiacmaytinh\cv11_solo\_cache\`.

@@ -39,8 +39,11 @@ Nền tảng nghiên cứu & thực nghiệm Thị giác Máy tính cho tái t�
 | **CasMVSNet (Base, 79-scan)** | **94.42%** | 97.49% | **49.29%** | **65.48%** | **1.7737** | 77.1% | 1.98 | 26.33 |
 | **CasMVSNet + Refiner (Iter)** | 89.86% | 96.02% | 46.45% | 62.54% | 1.9635 | **84.0%** | 1.98 | 30.86 |
 | **CasMVSNet-FT (Iter)** | 89.80% | 96.01% | 46.12% | 62.23% | 1.9685 | 64.1% | 1.98 | 26.70 |
+| **SparseSurf (AAAI 2026)** | 94.21% | **99.31%** | 28.92% | 44.07% | 2.1397 | 80.2% | 0.51 | 34.84 |
 | **MVSNetClassic (Iter 12ep)** | 60.34% | 83.28% | 24.98% | 37.98% | 2.8455 | 64.0% | 0.48 | 19.13 |
-| **PatchmatchMVS (CUDA)** | 88.71% | **98.37%** | 18.76% | 30.17% | 2.7393 | 77.7% | **0.46** | 19.83 |
+| **PatchmatchMVS (CUDA)** | 88.71% | 98.37% | 18.76% | 30.17% | 2.7393 | 77.7% | **0.46** | 19.83 |
+
+*(Tại 5 ảnh trên `scan9` & `scan24`, **SparseSurf (AAAI 2026)** đạt `F-score@2mm = 71.22%` và `70.08%`, vượt `CasMVSNet Base` trong khi chỉ tốn `0.44 GB VRAM`. Xem kiến trúc tích hợp tại [`docs/ADR-002_SparseSurf_Integration.md`](./docs/ADR-002_SparseSurf_Integration.md).)*
 
 - **Animal Shape Completion (6 cá thể Held-Out Test, `AnimalResUNet3D`, 0.42 GB VRAM):** `IoU = 0.9009`, `F-score = 0.9826`, `Missing-Region Acc = 91.64%`, `Observed Preservation = 100.0%`.
 

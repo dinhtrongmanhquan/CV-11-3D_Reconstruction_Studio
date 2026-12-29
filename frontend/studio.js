@@ -547,7 +547,7 @@ async function refreshAnalytics() {
   drawConvergenceChart(logs);
 
   const suite = logs.cv_benchmark_suite;
-  const palette = ['#2ad776', '#38bdf8', '#6366f1', '#f5a623', '#f43f5e'];
+  const palette = ['#2ad776', '#38bdf8', '#6366f1', '#14b8a6', '#f5a623', '#f43f5e'];
   if (!suite?.summary_by_algo) return;
   const algos = suite.algorithms || Object.keys(suite.summary_by_algo);
   const sum = suite.summary_by_algo;

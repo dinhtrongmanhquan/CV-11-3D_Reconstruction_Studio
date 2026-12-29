@@ -1,6 +1,6 @@
 {
   "protocol": "DTU-Local-49v-Proxy (Held-Out: scan9, scan24, scan114; clean_strict pure geometry)",
-  "updated_at": "2026-12-28 22:53:12",
+  "updated_at": "2026-12-29 09:06:19",
   "models": {
     "casmvsnet_refined": {
       "label": "CasMVSNet + Refiner",
@@ -34,6 +34,17 @@
       "5v_overall_mm": 1.6356,
       "vram_peak_gb": 1.98,
       "mean_runtime_sec": 26.33
+    },
+    "sparsesurf": {
+      "label": "SparseSurf (AAAI 26)",
+      "acc_1mm_pct": 94.21,
+      "acc_2mm_pct": 99.31,
+      "comp_2mm_pct": 28.92,
+      "f_score_2mm_pct": 44.07,
+      "3v_overall_mm": 2.1397,
+      "5v_overall_mm": 1.738,
+      "vram_peak_gb": 0.51,
+      "mean_runtime_sec": 34.84
     },
     "patchmatch": {
       "label": "PatchmatchMVS (CUDA)",

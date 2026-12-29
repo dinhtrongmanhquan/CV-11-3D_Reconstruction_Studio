@@ -81,7 +81,7 @@ ANIMAL_PROC_DIR.mkdir(parents=True, exist_ok=True)
 app.mount("/animal_data", StaticFiles(directory=ANIMAL_PROC_DIR), name="animal_data")
 app.mount("/outputs", StaticFiles(directory=OUTPUTS_DIR), name="outputs")
 
-VALID_MVS_MODELS = ("casmvsnet", "casmvsnet_refined", "casmvsnet_ft", "patchmatch", "mvsnet")
+VALID_MVS_MODELS = ("casmvsnet", "casmvsnet_refined", "casmvsnet_ft", "sparsesurf", "patchmatch", "mvsnet")
 VALID_COMPLETIONS = ("clean_smooth", "clean_strict", "strict", "balanced", "watertight")
 _SAFE_TOKEN_RE = re.compile(r"^[A-Za-z0-9_\-]+$")
 _DTU_RESULT_CACHE: dict[str, str] = {}

@@ -3,7 +3,7 @@ set -u
 
 JOB_DIR="$1"
 SCAN="$2"
-MODEL="${3:-casmvsnet}"           # casmvsnet | casmvsnet_refined | casmvsnet_ft | patchmatch | mvsnet
+MODEL="${3:-casmvsnet}"           # casmvsnet | casmvsnet_refined | casmvsnet_ft | sparsesurf | patchmatch | mvsnet
 VIEWS="${4:-5}"
 SAMPLING="${5:-optimal}"
 COMPLETION="${6:-clean_smooth}"   # clean_smooth (silky, 0 fake back-shell) | clean_strict | balanced | watertight
@@ -76,6 +76,9 @@ fi
 
 if [ "$MODEL" = "patchmatch" ]; then
   "$CAS_PY" "$PROJECT_ROOT/pipelines/dtu_mvs/algorithms/patchmatch_mvs.py" "${COMMON_ARGS[@]}" > "$JOB_DIR/mvs.log" 2>&1
+  RC=$?
+elif [ "$MODEL" = "sparsesurf" ]; then
+  "$CAS_PY" "$PROJECT_ROOT/pipelines/dtu_mvs/algorithms/sparsesurf_mvs.py" "${COMMON_ARGS[@]}" > "$JOB_DIR/mvs.log" 2>&1
   RC=$?
 elif [ "$MODEL" = "mvsnet" ] && [ -s "$MVSNET_CKPT" ]; then
   "$CAS_PY" "$PROJECT_ROOT/pipelines/dtu_mvs/algorithms/mvsnet_infer.py" "${COMMON_ARGS[@]}" --ckpt "$MVSNET_CKPT" --max-w 384 --max-h 288 > "$JOB_DIR/mvs.log" 2>&1

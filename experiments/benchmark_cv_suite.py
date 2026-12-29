@@ -119,6 +119,8 @@ def _run_algo(scan: str, algo: str, views: int, sampling: str, env: dict[str, st
             cmd = [cas_py, str(BASE_DIR / "backend/mvs_infer_sparse.py"), "--scan-dir", str(scan_dir), "--out-dir", str(infer_dir), "--ckpt", str(ck), "--views", str(views), "--mode", sampling, "--max-w", "640", "--max-h", "480"]
         elif algo == "patchmatch":
             cmd = [cas_py, str(BASE_DIR / "pipelines/dtu_mvs/algorithms/patchmatch_mvs.py"), "--scan-dir", str(scan_dir), "--out-dir", str(infer_dir), "--views", str(views), "--mode", sampling, "--max-w", "640", "--max-h", "480"]
+        elif algo == "sparsesurf":
+            cmd = [cas_py, str(BASE_DIR / "pipelines/dtu_mvs/algorithms/sparsesurf_mvs.py"), "--scan-dir", str(scan_dir), "--out-dir", str(infer_dir), "--views", str(views), "--mode", sampling, "--max-w", "640", "--max-h", "480"]
         elif algo == "mvsnet":
             # Match training resolution 384x288 for apples-to-apples scale consistency!
             cmd = [cas_py, str(BASE_DIR / "pipelines/dtu_mvs/algorithms/mvsnet_infer.py"), "--scan-dir", str(scan_dir), "--out-dir", str(infer_dir), "--ckpt", str(MVSNET_CKPT), "--views", str(views), "--mode", sampling, "--max-w", "384", "--max-h", "288"]
@@ -359,11 +361,12 @@ def generate_all_charts_and_report(rows: list[dict], pr_curves: list[dict], isol
     charts_dir = EXPERIMENTS_DIR / "charts"
     charts_dir.mkdir(parents=True, exist_ok=True)
 
-    algos = [a for a in ("casmvsnet_refined", "casmvsnet_ft", "casmvsnet", "patchmatch", "mvsnet") if any(r["model"] == a for r in rows)]
+    algos = [a for a in ("casmvsnet_refined", "casmvsnet_ft", "casmvsnet", "sparsesurf", "patchmatch", "mvsnet") if any(r["model"] == a for r in rows)]
     algo_labels = {
         "casmvsnet_refined": "CasMVSNet + Refiner",
         "casmvsnet_ft": "CasMVSNet-FT (Iter)",
         "casmvsnet": "CasMVSNet (Base)",
+        "sparsesurf": "SparseSurf (AAAI 26)",
         "patchmatch": "PatchmatchMVS (CUDA)",
         "mvsnet": "MVSNetClassic (Iter)",
     }
@@ -371,6 +374,7 @@ def generate_all_charts_and_report(rows: list[dict], pr_curves: list[dict], isol
         "casmvsnet_refined": "#2ad776",
         "casmvsnet_ft": "#38bdf8",
         "casmvsnet": "#6366f1",
+        "sparsesurf": "#14b8a6",
         "patchmatch": "#f59e0b",
         "mvsnet": "#f43f5e",
     }
@@ -455,8 +459,9 @@ def generate_all_charts_and_report(rows: list[dict], pr_curves: list[dict], isol
         "casmvsnet": (-135, 22),
         "casmvsnet_refined": (-150, -4),
         "casmvsnet_ft": (-140, -34),
-        "mvsnet": (16, 14),
-        "patchmatch": (16, -24),
+        "sparsesurf": (-50, 44),
+        "mvsnet": (24, 2),
+        "patchmatch": (18, -28),
     }
     for a in algos:
         s = summary_by_algo[a]
@@ -499,7 +504,7 @@ def generate_all_charts_and_report(rows: list[dict], pr_curves: list[dict], isol
 
     samp_modes = ["optimal", "uniform", "random"]
     xs = np.arange(len(samp_modes))
-    top_algos = [a for a in ("casmvsnet_refined", "casmvsnet", "patchmatch") if a in algos]
+    top_algos = [a for a in ("casmvsnet_refined", "casmvsnet", "sparsesurf", "patchmatch") if a in algos]
     bw2 = 0.72 / max(len(top_algos), 1)
     for idx, a in enumerate(top_algos):
         vals = []
@@ -608,7 +613,7 @@ def generate_all_charts_and_report(rows: list[dict], pr_curves: list[dict], isol
 def run_full_suite() -> dict[str, Any]:
     env = get_subprocess_env()
     scenes = list(HELD_OUT_DTU_SCANS)  # scan9, scan24, scan114
-    algos = ["casmvsnet", "patchmatch"]
+    algos = ["casmvsnet", "sparsesurf", "patchmatch"]
     if CASMVS_FT_CKPT.exists():
         algos.insert(0, "casmvsnet_ft")
     if REFINER_CKPT.exists():
@@ -625,7 +630,7 @@ def run_full_suite() -> dict[str, Any]:
     for a in algos:
         plan.append(("scan9", a, 3, "uniform"))
         plan.append(("scan9", a, 3, "random"))
-    for a in [x for x in ("casmvsnet_refined", "casmvsnet", "patchmatch") if x in algos]:
+    for a in [x for x in ("casmvsnet_refined", "casmvsnet", "sparsesurf", "patchmatch") if x in algos]:
         plan.append(("scan9", a, 10, "optimal"))
 
     rows = []
@@ -682,5 +687,76 @@ def run_full_suite() -> dict[str, Any]:
     return suite
 
 
+def append_single_algo_benchmark(algo: str = "sparsesurf") -> dict[str, Any]:
+    """Benchmark a newly integrated algorithm across identical held-out configs and merge cleanly into existing suite."""
+    env = get_subprocess_env()
+    suite_path = EXPERIMENTS_DIR / "cv_benchmark_suite.json"
+    existing = json.loads(suite_path.read_text(encoding="utf-8")) if suite_path.exists() else {"runs": [], "pr_curves": [], "isolation_proof": {}}
+    prev_runs = [r for r in existing.get("runs", []) if r.get("model") != algo]
+    prev_prs = [p for p in existing.get("pr_curves", []) if p.get("algo") != algo]
+    iso_proof = existing.get("isolation_proof") or run_wooden_table_isolation_proof()
+
+    scenes = list(HELD_OUT_DTU_SCANS)
+    plan = [(s, algo, v, "optimal") for s in scenes for v in (2, 3, 5)]
+    plan.extend([("scan9", algo, 3, "uniform"), ("scan9", algo, 3, "random"), ("scan9", algo, 10, "optimal")])
+
+    new_rows, new_prs = [], []
+    for idx, (scan, a, v, samp) in enumerate(plan, 1):
+        cap_pr = (scan == "scan9" and v == 3 and samp == "optimal")
+        print(f"[{idx}/{len(plan)}] {a} on {scan} ({v}v, {samp})...", flush=True)
+        row, pr = _run_algo(scan, a, v, samp, env, capture_pr=cap_pr)
+        new_rows.append(row)
+        if pr is not None:
+            new_prs.append(pr)
+        print(f"   -> F2={row['f_score_2mm_pct']}% Acc2={row['acc_2mm_pct']}% Comp2={row['comp_2mm_pct']}% Overall={row['overall_chamfer_mm']}mm VRAM={row['vram_peak_gb']}GB", flush=True)
+
+    all_rows = prev_runs + new_rows
+    all_prs = prev_prs + new_prs
+
+    csv_path = EXPERIMENTS_DIR / "dtu_subset_logs.csv"
+    headers = [
+        "scene", "model", "views", "sampling", "img_size",
+        "accuracy_mm", "completeness_mm", "overall_chamfer_mm",
+        "acc_1mm_pct", "acc_2mm_pct", "comp_2mm_pct", "f_score_2mm_pct",
+        "vram_peak_gb", "runtime_sec", "notes",
+    ]
+    with csv_path.open("w", newline="", encoding="utf-8") as f:
+        w = csv.DictWriter(f, fieldnames=headers)
+        w.writeheader()
+        for r in all_rows:
+            w.writerow({k: r.get(k, "") for k in headers})
+
+    suite = generate_all_charts_and_report(all_rows, all_prs, iso_proof)
+    metrics_json = {"protocol": suite["protocol"], "updated_at": suite["updated_at"], "models": suite["summary_by_algo"], "isolation_proof": iso_proof}
+    (FALLBACK_DIR / "metrics.json").write_text(json.dumps(metrics_json, ensure_ascii=False, indent=2), encoding="utf-8")
+
+    s = suite["summary_by_algo"][algo]
+    log_experiment(
+        branch="cv_6algo_benchmark",
+        model_name=algo,
+        dataset="DTU-Local-49v-Proxy",
+        split=f"held_out_test={scenes} (clean_strict)",
+        vram_peak_gb=s["vram_peak_gb"],
+        runtime_sec=s["mean_runtime_sec"],
+        metrics={
+            "acc_1mm_pct": s["acc_1mm_pct"],
+            "acc_2mm_pct": s["acc_2mm_pct"],
+            "comp_2mm_pct": s["comp_2mm_pct"],
+            "f_score_2mm_pct": s["f_score_2mm_pct"],
+            "3v_overall_mm": s["3v_overall_mm"],
+        },
+        notes="SparseSurf (AAAI 2026) integrated from miya-oi/SparseSurf (vismvsnet.pt + SGTA/PFEGC)",
+    )
+    print("APPEND_ALGO_COMPLETE:", json.dumps(suite["summary_by_algo"], indent=2, ensure_ascii=False))
+    return suite
+
+
 if __name__ == "__main__":
-    run_full_suite()
+    import argparse
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--append-algo", default="", help="Benchmark and merge a single newly added algorithm (e.g. sparsesurf)")
+    ns = ap.parse_args()
+    if ns.append_algo:
+        append_single_algo_benchmark(ns.append_algo)
+    else:
+        run_full_suite()

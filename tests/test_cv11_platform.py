@@ -114,7 +114,7 @@ def run_all_tests() -> None:
     # 8. Multi-Algorithm Benchmark Suite (% Scores), Wooden-Table Isolation Proof & Defense Report Exports
     mon = client.get(f"{BASE_URL}/api/training/logs").json()
     suite = mon.get("cv_benchmark_suite")
-    assert suite is not None and len(suite.get("algorithms", [])) >= 4
+    assert suite is not None and len(suite.get("algorithms", [])) >= 6 and "sparsesurf" in suite.get("algorithms", [])
     iso = suite.get("isolation_proof") or {}
     assert iso.get("wooden_table_removed_pct", 0) >= 95.0 and iso.get("neighbor_clutter_removed_pct", 0) >= 95.0 and iso.get("target_preserved_pct", 0) >= 95.0
     assert len(mon.get("casmvsnet_ft_training", [])) >= 4
