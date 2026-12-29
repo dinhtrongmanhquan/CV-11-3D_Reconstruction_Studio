@@ -49,14 +49,14 @@ def run_all_tests() -> None:
         assert (ROOT / d).exists() and (ROOT / d).stat().st_size > 300
     ok("02/DOCS", "All 7 technical/audit/constraint docs verified")
 
-    # 3. Redesigned Precision Lab UI + Chart.js + Dual Synced Three.js Viewer
+    # 3. Streamlined 2-Tab Precision 3D Studio + Bright RoomEnvironment Three.js + Chart.js + Path-Traversal Guard
     r_idx = client.get(f"{BASE_URL}/")
-    assert r_idx.status_code == 200 and "chart.js" in r_idx.text and "vp-b" in r_idx.text and "btn-toggle-ruler" in r_idx.text
+    assert r_idx.status_code == 200 and "chart.js" in r_idx.text and "vp-main" in r_idx.text and "vp-b" in r_idx.text
     r_js = client.get(f"{BASE_URL}/studio.js")
-    assert r_js.status_code == 200 and "localClippingEnabled" in r_js.text and "cjs-algo-radar" in r_js.text
+    assert r_js.status_code == 200 and "RoomEnvironment" in r_js.text and "cjs-algo-radar" in r_js.text
     r_sec = client.get(f"{BASE_URL}/api/jobs/..%2FREADME.md")
     assert r_sec.status_code in (400, 404), f"Path traversal check failed: {r_sec.status_code}"
-    ok("03/LAB-UI", "Redesigned 6-tab CV Lab UI + Chart.js + Dual Synced 3D Comparator + Ruler/Slicer + Path-Traversal Guard verified")
+    ok("03/LAB-UI", "Streamlined 2-tab 3D Studio + Bright RoomEnvironment Viewer + Chart.js + Dual A/B Comparator + Security verified")
 
     # 4. Clean Pure-Geometry DTU Pipeline (`clean_strict` — NO artificial back-shell blobs!) + Error Heatmap + Frustums
     r_dtu = client.post(

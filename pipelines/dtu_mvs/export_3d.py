@@ -137,8 +137,21 @@ def export_bundle(
     obj_path = out_dir / f"{prefix}.obj"
     ply_path = out_dir / f"{prefix}.ply"
 
-    # 1. Primary True-Color GLB
-    glb_bytes = patch_glb_double_sided_matte(mesh.export(file_type="glb", include_normals=True))
+    # 1. Primary True-Color GLB (glTF 2.0 spec requires COLOR_0 in LINEAR RGB; convert from sRGB to prevent double-gamma washout!)
+    glb_mesh = mesh
+    if hasattr(mesh.visual, "vertex_colors") and mesh.visual.vertex_colors is not None and len(mesh.visual.vertex_colors) == len(mesh.vertices):
+        vc_srgb = np.asarray(mesh.visual.vertex_colors, dtype=np.float32)
+        rgb_s = np.clip(vc_srgb[:, :3] / 255.0, 0.0, 1.0)
+        rgb_lin = np.where(rgb_s <= 0.04045, rgb_s / 12.92, np.power((rgb_s + 0.055) / 1.055, 2.4))
+        vc_lin = np.hstack([np.clip(np.round(rgb_lin * 255.0), 0, 255).astype(np.uint8), vc_srgb[:, 3:4].astype(np.uint8)])
+        glb_mesh = trimesh.Trimesh(
+            vertices=np.asarray(mesh.vertices),
+            faces=np.asarray(mesh.faces),
+            vertex_normals=np.asarray(mesh.vertex_normals) if len(mesh.vertex_normals) == len(mesh.vertices) else None,
+            vertex_colors=vc_lin,
+            process=False,
+        )
+    glb_bytes = patch_glb_double_sided_matte(glb_mesh.export(file_type="glb", include_normals=True))
     glb_path.write_bytes(glb_bytes)
 
     # 2. OBJ & PLY

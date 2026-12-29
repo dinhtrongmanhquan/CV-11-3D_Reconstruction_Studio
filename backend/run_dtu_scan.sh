@@ -3,12 +3,12 @@ set -u
 
 JOB_DIR="$1"
 SCAN="$2"
-MODEL="${3:-casmvsnet_refined}"   # casmvsnet_refined | casmvsnet_ft | casmvsnet | patchmatch | mvsnet
-VIEWS="${4:-3}"
+MODEL="${3:-casmvsnet}"           # casmvsnet | casmvsnet_refined | casmvsnet_ft | patchmatch | mvsnet
+VIEWS="${4:-5}"
 SAMPLING="${5:-optimal}"
-COMPLETION="${6:-clean_strict}"   # clean_strict (default, no patching) | strict | balanced | watertight
+COMPLETION="${6:-clean_smooth}"   # clean_smooth (silky, 0 fake back-shell) | clean_strict | balanced | watertight
 IMAGE_IDS="${7:-}"
-ISOLATE_TARGET="${8:-1}"          # 1 = RANSAC table & DBSCAN clutter isolation ON | 0 = OFF
+ISOLATE_TARGET="${8:-0}"          # 0 = keep full DTU multi-object scene | 1 = RANSAC table & DBSCAN single-target isolation
 
 PROJECT_ROOT="/home/msi13/cv11_solo"
 SCAN_DIR="$PROJECT_ROOT/data_dtu/dtu_test/$SCAN"
@@ -83,12 +83,12 @@ elif [ "$MODEL" = "mvsnet" ] && [ -s "$MVSNET_CKPT" ]; then
 elif [ "$MODEL" = "casmvsnet_ft" ] || [ "$MODEL" = "casmvsnet_refined" ]; then
   USE_CKPT="$CAS_CKPT"
   [ -s "$CAS_FT_CKPT" ] && USE_CKPT="$CAS_FT_CKPT"
-  "$CAS_PY" "$PROJECT_ROOT/backend/mvs_infer_sparse.py" "${COMMON_ARGS[@]}" --ckpt "$USE_CKPT" > "$JOB_DIR/mvs.log" 2>&1
-  RC=$?
-  if [ $RC -eq 0 ] && [ "$MODEL" = "casmvsnet_refined" ] && [ -s "$REFINER_CKPT" ]; then
-    "$CAS_PY" "$PROJECT_ROOT/pipelines/dtu_mvs/algorithms/depth_refiner.py" \
-      --infer-dir "$TMP_OUT" --ckpt "$REFINER_CKPT" --vis-dir "$VIS_DIR" >> "$JOB_DIR/mvs.log" 2>&1 || true
+  REF_ARGS=()
+  if [ "$MODEL" = "casmvsnet_refined" ] && [ -s "$REFINER_CKPT" ]; then
+    REF_ARGS+=(--refiner-ckpt "$REFINER_CKPT")
   fi
+  "$CAS_PY" "$PROJECT_ROOT/backend/mvs_infer_sparse.py" "${COMMON_ARGS[@]}" --ckpt "$USE_CKPT" "${REF_ARGS[@]}" > "$JOB_DIR/mvs.log" 2>&1
+  RC=$?
 else
   "$CAS_PY" "$PROJECT_ROOT/backend/mvs_infer_sparse.py" "${COMMON_ARGS[@]}" --ckpt "$CAS_CKPT" > "$JOB_DIR/mvs.log" 2>&1
   RC=$?
@@ -111,8 +111,8 @@ MESH_ARGS=(
   --vis-dir "$VIS_DIR"
   --dst-glb "$JOB_DIR/result.glb"
   --completion "$COMPLETION"
-  --poisson-depth 9
-  --max-faces 60000
+  --poisson-depth 8
+  --max-faces 48000
   --save-ply "$JOB_DIR/fused.ply"
 )
 if [ "$ISOLATE_TARGET" = "0" ]; then

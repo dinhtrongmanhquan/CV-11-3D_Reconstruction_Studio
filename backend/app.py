@@ -81,9 +81,10 @@ ANIMAL_PROC_DIR.mkdir(parents=True, exist_ok=True)
 app.mount("/animal_data", StaticFiles(directory=ANIMAL_PROC_DIR), name="animal_data")
 app.mount("/outputs", StaticFiles(directory=OUTPUTS_DIR), name="outputs")
 
-VALID_MVS_MODELS = ("casmvsnet_refined", "casmvsnet_ft", "casmvsnet", "patchmatch", "mvsnet")
-VALID_COMPLETIONS = ("clean_strict", "strict", "balanced", "watertight")
+VALID_MVS_MODELS = ("casmvsnet", "casmvsnet_refined", "casmvsnet_ft", "patchmatch", "mvsnet")
+VALID_COMPLETIONS = ("clean_smooth", "clean_strict", "strict", "balanced", "watertight")
 _SAFE_TOKEN_RE = re.compile(r"^[A-Za-z0-9_\-]+$")
+_DTU_RESULT_CACHE: dict[str, str] = {}
 
 
 def _safe_child(base: Path, name: str) -> Path | None:
@@ -436,12 +437,13 @@ async def inspect_uploaded_images(files: list[UploadFile] = File(...)):
 @app.post("/api/reconstruct_scan")
 async def reconstruct_scan(
     scan: str = Form(...),
-    model: str = Form("casmvsnet_refined"),
-    views: int = Form(3),
+    model: str = Form("casmvsnet"),
+    views: int = Form(5),
     sampling: str = Form("optimal"),
-    completion: str = Form("clean_strict"),
+    completion: str = Form("clean_smooth"),
     image_names: str = Form(""),
-    isolate_target: bool = Form(True),
+    isolate_target: bool = Form(False),
+    force_rerun: bool = Form(False),
 ):
     scan_dir = _safe_child(DTU_TEST_DIR, scan)
     valid_ids = _valid_scan_cam_ids(scan_dir) if scan_dir else []
@@ -449,9 +451,9 @@ async def reconstruct_scan(
         return JSONResponse({"error": f"Không tìm thấy {scan}"}, status_code=404)
 
     views = max(2, min(int(views), len(valid_ids)))
-    model = model if model in VALID_MVS_MODELS else "casmvsnet_refined"
+    model = model if model in VALID_MVS_MODELS else "casmvsnet"
     sampling = sampling if sampling in ("optimal", "uniform", "random", "custom") else "optimal"
-    completion = completion if completion in VALID_COMPLETIONS else "clean_strict"
+    completion = completion if completion in VALID_COMPLETIONS else "clean_smooth"
 
     parsed_ids = []
     if image_names.strip():
@@ -464,25 +466,36 @@ async def reconstruct_scan(
     if image_ids_str:
         views = len(parsed_ids)
 
+    cache_key = f"{scan}|{model}|{views}|{sampling}|{completion}|{image_ids_str}|{int(isolate_target)}"
+    if not force_rerun and cache_key in _DTU_RESULT_CACHE:
+        cached_id = _DTU_RESULT_CACHE[cache_key]
+        if (JOBS_DIR / cached_id / "result.glb").exists() and (JOBS_DIR / cached_id / "status.json").exists():
+            return {"job_id": cached_id, "status_url": f"/api/jobs/{cached_id}", "views_clamped": views, "cached": True}
+
     job_id, job_dir = JOB_MANAGER.create_job(
         job_type="image",
         title=f"{scan} [{model}] ({views}v · {completion})",
         params={"scan": scan, "model": model, "views": views, "sampling": sampling, "completion": completion, "isolate_target": isolate_target},
     )
-    asyncio.create_task(
-        _run_dtu_scan_guarded(job_dir, scan, model, views, sampling, completion, image_ids_str, isolate_target)
-    )
-    return {"job_id": job_id, "status_url": f"/api/jobs/{job_id}", "views_clamped": views}
+
+    async def _run_and_cache() -> None:
+        await _run_dtu_scan_guarded(job_dir, scan, model, views, sampling, completion, image_ids_str, isolate_target)
+        st = JOB_MANAGER.get_status(job_id)
+        if st.get("stage") == "done" and not st.get("fallback"):
+            _DTU_RESULT_CACHE[cache_key] = job_id
+
+    asyncio.create_task(_run_and_cache())
+    return {"job_id": job_id, "status_url": f"/api/jobs/{job_id}", "views_clamped": views, "cached": False}
 
 
 @app.post("/api/reconstruct_compare")
 async def reconstruct_compare(
     scan: str = Form(...),
-    model_a: str = Form("casmvsnet_refined"),
+    model_a: str = Form("casmvsnet"),
     model_b: str = Form("patchmatch"),
-    views: int = Form(3),
+    views: int = Form(5),
     sampling: str = Form("optimal"),
-    completion: str = Form("clean_strict"),
+    completion: str = Form("clean_smooth"),
 ):
     """Launch two MVS algorithms sequentially (GPU-locked) on the exact same scan & views for synced 3D comparison."""
     scan_dir = _safe_child(DTU_TEST_DIR, scan)
@@ -490,33 +503,33 @@ async def reconstruct_compare(
     if not valid_ids:
         return JSONResponse({"error": f"Không tìm thấy {scan}"}, status_code=404)
     views = max(2, min(int(views), len(valid_ids)))
-    completion = completion if completion in VALID_COMPLETIONS else "clean_strict"
+    completion = completion if completion in VALID_COMPLETIONS else "clean_smooth"
 
     jobs = {}
     for slot, mod in (("a", model_a), ("b", model_b)):
-        m = mod if mod in VALID_MVS_MODELS else "casmvsnet_refined"
+        m = mod if mod in VALID_MVS_MODELS else "casmvsnet"
         jid, jdir = JOB_MANAGER.create_job(
             job_type="image",
             title=f"Compare {scan} [{m}] ({views}v)",
             params={"scan": scan, "model": m, "views": views, "sampling": sampling, "completion": completion},
         )
-        asyncio.create_task(_run_dtu_scan_guarded(jdir, scan, m, views, sampling, completion, "", True))
+        asyncio.create_task(_run_dtu_scan_guarded(jdir, scan, m, views, sampling, completion, "", False))
         jobs[slot] = {"job_id": jid, "model": m, "status_url": f"/api/jobs/{jid}"}
     return {"scan": scan, "views": views, "jobs": jobs}
 
 
 @app.post("/api/reconstruct")
 async def reconstruct(
-    model: str = Form("casmvsnet_refined"),
+    model: str = Form("casmvsnet"),
     views: int = Form(5),
-    completion: str = Form("clean_strict"),
+    completion: str = Form("clean_smooth"),
     target_prompt: str = Form(""),
     isolate_target: bool = Form(True),
     files: list[UploadFile] = File(...),
 ):
     views = max(2, min(int(views), 49))
-    model = model if model in VALID_MVS_MODELS else "casmvsnet_refined"
-    completion = completion if completion in VALID_COMPLETIONS else "clean_strict"
+    model = model if model in VALID_MVS_MODELS else "casmvsnet"
+    completion = completion if completion in VALID_COMPLETIONS else "clean_smooth"
 
     job_id, job_dir = JOB_MANAGER.create_job(
         job_type="image",
