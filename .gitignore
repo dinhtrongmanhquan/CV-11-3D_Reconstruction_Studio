@@ -1,4 +1,4 @@
-# Large datasets, caches, job artifacts, and model binaries (kept on D:, excluded from Git)
+# Large datasets, caches, job artifacts, and oversized legacy binaries (excluded from GitHub)
 data_dtu/
 dtu_training/
 *.rar
@@ -6,21 +6,15 @@ dtu_training/
 *.tar.gz
 datasets/animals/raw/
 datasets/animals/processed/
-checkpoints/
-models/
 jobs/
 logs/
-outputs/
 _cache/
+.agent_logs/
 __pycache__/
 *.pyc
 *.pyo
-*.ckpt
-*.pth
-*.pt
 *.onnx
 *.ply
-*.glb
 *.obj
 *.mp4
 *.mov
@@ -28,5 +22,26 @@ __pycache__/
 *.npz
 *.npy
 *.log
+.env
+.env.*
 .DS_Store
 Thumbs.db
+
+# Ignore heavy/temporary binaries by default, except verified compact PyTorch checkpoints & startup fallbacks
+checkpoints/*
+!checkpoints/*.ckpt
+models/*
+!models/animals/
+models/animals/*
+!models/animals/animal_completion3d.ckpt
+!models/video/
+models/video/*
+!models/video/yolov8n-seg.pt
+*.glb
+!fallback_dtu/*.glb
+outputs/*
+!outputs/poster_cv11.html
+!outputs/poster_assets/
+!outputs/CV11_Technical_Report.md
+!outputs/CV11_Benchmark_Tables.tex
+!outputs/make_test_video.py

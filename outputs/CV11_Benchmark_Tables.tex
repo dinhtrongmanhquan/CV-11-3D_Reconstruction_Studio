@@ -1,0 +1,11 @@
+\begin{table}[h]\centering
+\caption{CV-11 6-Algorithm Evaluation on Held-Out DTU Laser PFM Ground Truth (3 Views, clean\_strict, 79-Train/18-Val/22-Test)}
+\begin{tabular}{lccccccc}\hline
+Algorithm & Acc@1mm(\%) & Acc@2mm(\%) & Comp@2mm(\%) & F-score(\%) & Overall(mm) & VRAM(GB) & Time(s) \\ \hline
+CasMVSNet + Refiner & 71.25 & 89.47 & 63.71 & 72.99 & 1.5983 & 1.96 & 23.83 \\
+CasMVSNet-FT (Iter) & 73.15 & 89.53 & 63.98 & 73.17 & 1.55 & 1.96 & 21.46 \\
+CasMVSNet (Base) & 74.4 & 90.15 & 63.32 & 72.93 & 1.5699 & 1.96 & 21.98 \\
+SparseSurf (AAAI 26) & 77.32 & 96.89 & 42.83 & 57.54 & 2.0212 & 0.51 & 17.07 \\
+PatchmatchMVS (CUDA) & 72.45 & 94.45 & 31.5 & 43.24 & 2.6336 & 0.46 & 13.09 \\
+MVSNetClassic (Iter) & 36.34 & 67.2 & 39.5 & 49.01 & 2.8488 & 0.48 & 13.46 \\
+\hline\end{tabular}\end{table}
