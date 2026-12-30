@@ -468,7 +468,7 @@ async function runReconstruction(forceRerun = false) {
       fd.append('views', views);
       fd.append('sampling', sampling);
       fd.append('completion', completion);
-      fd.append('isolate_target', $('img-isolate-chk').checked ? 'true' : 'false');
+      fd.append('isolate_target', 'false');
       fd.append('force_rerun', forceRerun ? 'true' : 'false');
       if (sampling === 'custom') fd.append('image_names', state.selectedCustomImages.join(','));
 
@@ -495,7 +495,7 @@ async function runReconstruction(forceRerun = false) {
       fd.append('views', String(Math.min(files.length, 49)));
       fd.append('completion', $('img-completion-select').value);
       fd.append('target_prompt', $('img-target-prompt').value || '');
-      fd.append('isolate_target', $('img-isolate-chk').checked ? 'true' : 'false');
+      fd.append('isolate_target', 'false');
       for (const f of files) fd.append('files', f);
 
       setRunningUI(true, `Đang tách riêng vật thể & ước lượng camera COLMAP (${files.length} ảnh)...`);
