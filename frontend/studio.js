@@ -676,12 +676,108 @@ function drawConvergenceChart(logs) {
   }
 }
 
+function drawLossCharts(logs) {
+  const selEl = $('chart-loss-select');
+  if (!selEl) return;
+  const sel = selEl.value;
+  const trCap = $('train-loss-caption');
+  const vaCap = $('val-loss-caption');
+
+  let rows = [];
+  let labels = [];
+  let trData = [];
+  let vaData = null;
+  let trNote = '';
+  let vaNote = '';
+
+  if (sel === 'casmvsnet_ft' && logs.casmvsnet_ft_training?.length) {
+    rows = logs.casmvsnet_ft_training;
+    labels = rows.map((x) => `R${x.round}-E${x.epoch}`);
+    trData = rows.map((x) => (Number(x.epoch) === 0 && Number(x.lr) === 0 ? null : Number(x.train_loss)));
+    vaData = rows.map((x) => Number(x.val_loss));
+    trNote = 'Nguồn: train_log_casmvsnet_ft.csv · Bỏ trống R0-E0 (baseline trước khi train, lr=0). Loss đa tầng (s1+s2+s3+edge) bfloat16 + augment.';
+    vaNote = 'Nguồn: train_log_casmvsnet_ft.csv · SmoothL1 đơn tầng FP32 (640×512). Thấp nhất: 0.6630 tại R2-E4 (nên scale khác train_loss).';
+  } else if (sel === 'mvsnet' && logs.mvsnet_training?.length) {
+    rows = logs.mvsnet_training;
+    labels = rows.map((x) => `E${x.epoch}`);
+    trData = rows.map((x) => Number(x.train_loss));
+    vaData = rows.map((x) => Number(x.val_loss));
+    trNote = 'Nguồn: train_log_mvsnet.csv · Thấp nhất: 1.2652 tại E11 (cùng thang đo với Val Loss).';
+    vaNote = 'Nguồn: train_log_mvsnet.csv · Thấp nhất: 1.1099 tại E9 (1.3748 → 1.1099).';
+  } else if (sel === 'refiner' && logs.depth_refiner_training?.length) {
+    rows = logs.depth_refiner_training;
+    labels = rows.map((x) => `E${x.epoch}`);
+    trData = rows.map((x) => Number(x.train_loss));
+    vaData = null;
+    trNote = 'Nguồn: train_log_depth_refiner.csv · Giảm đều 1.4652 → 1.3561 qua 18 epoch.';
+    vaNote = 'Lưu ý: train_log_depth_refiner.csv không lưu cột val_loss (xem val_raw_mae_mm & val_ref_mae_mm tại Biểu đồ 1).';
+  } else if (sel === 'animal' && logs.animal_training?.length) {
+    rows = logs.animal_training;
+    labels = rows.map((x) => `E${x.epoch}`);
+    trData = rows.map((x) => Number(x.train_loss));
+    vaData = rows.map((x) => Number(x.val_loss));
+    trNote = 'Nguồn: train_log_animal_completion.csv (dữ liệu tổng hợp) · Giảm 0.9900 → 0.0809 qua 24 epoch.';
+    vaNote = 'Nguồn: train_log_animal_completion.csv (dữ liệu tổng hợp) · Thấp nhất: 0.0759 tại E23.';
+  }
+
+  mkChart('cjs-train-loss', {
+    type: 'line',
+    data: {
+      labels,
+      datasets: [{
+        label: 'Train Loss',
+        data: trData,
+        borderColor: '#38bdf8',
+        backgroundColor: 'rgba(56,189,248,0.12)',
+        fill: true,
+        tension: 0.25,
+        pointRadius: 3,
+      }],
+    },
+    options: CHART_OPTS,
+  });
+
+  if (vaData) {
+    mkChart('cjs-val-loss', {
+      type: 'line',
+      data: {
+        labels,
+        datasets: [{
+          label: 'Val Loss',
+          data: vaData,
+          borderColor: '#f5a623',
+          backgroundColor: 'rgba(245,166,35,0.12)',
+          fill: true,
+          tension: 0.25,
+          pointRadius: 3,
+        }],
+      },
+      options: CHART_OPTS,
+    });
+  } else {
+    if (chartInstances['cjs-val-loss']) {
+      chartInstances['cjs-val-loss'].destroy();
+      delete chartInstances['cjs-val-loss'];
+    }
+    const cvs = $('cjs-val-loss');
+    if (cvs) {
+      const ctx = cvs.getContext('2d');
+      ctx?.clearRect(0, 0, cvs.width, cvs.height);
+    }
+  }
+
+  if (trCap) trCap.textContent = trNote;
+  if (vaCap) vaCap.textContent = vaNote;
+}
+
 $('chart-conv-select').addEventListener('change', () => { if (state.lastLogsPayload) drawConvergenceChart(state.lastLogsPayload); });
+$('chart-loss-select')?.addEventListener('change', () => { if (state.lastLogsPayload) drawLossCharts(state.lastLogsPayload); });
 
 async function refreshAnalytics() {
   const logs = await fetch('/api/training/logs').then((r) => r.json());
   state.lastLogsPayload = logs;
   drawConvergenceChart(logs);
+  drawLossCharts(logs);
 
   const suite = logs.cv_benchmark_suite;
   const palette = ['#2ad776', '#38bdf8', '#6366f1', '#14b8a6', '#f5a623', '#f43f5e'];

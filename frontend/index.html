@@ -500,6 +500,26 @@
             <div class="chart-box"><canvas id="cjs-isolation"></canvas></div>
             <div id="iso-real-caption" style="margin-top:6px; font-size:11px; color:var(--muted); font-family:var(--font-mono);"></div>
           </div>
+
+          <div class="card" style="margin:0;">
+            <h2>
+              <span>5. Biểu đồ Train Loss theo Epoch</span>
+              <select id="chart-loss-select" style="width:auto; font-size:11px; padding:4px 8px;">
+                <option value="casmvsnet_ft">CasMVSNet Iterative FT</option>
+                <option value="mvsnet">MVSNetClassic Multi-Round</option>
+                <option value="refiner">MVSDepthRefinerNet</option>
+                <option value="animal">AnimalResUNet3D (Synth)</option>
+              </select>
+            </h2>
+            <div class="chart-box"><canvas id="cjs-train-loss"></canvas></div>
+            <div id="train-loss-caption" style="margin-top:6px; font-size:11px; color:var(--muted); font-family:var(--font-mono);"></div>
+          </div>
+
+          <div class="card" style="margin:0;">
+            <h2><span>6. Biểu đồ Val Loss theo Epoch</span></h2>
+            <div class="chart-box"><canvas id="cjs-val-loss"></canvas></div>
+            <div id="val-loss-caption" style="margin-top:6px; font-size:11px; color:var(--muted); font-family:var(--font-mono);"></div>
+          </div>
         </div>
       </div>
     </section>
