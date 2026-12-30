@@ -326,12 +326,13 @@
               <input type="file" id="img-upload-input" accept="image/*" multiple />
               <label class="field">Tên vật thể muốn dựng (bỏ bàn gỗ & đồ cạnh)</label>
               <input type="text" id="img-target-prompt" placeholder="VD: mô hình, tượng, bottle, chair (trống = tự tách)" />
-              <label class="check-row">
-                <input type="checkbox" id="img-isolate-chk" checked />
-                <span>Tách riêng vật thể 2D + lọc mặt bàn 3D (RANSAC/DBSCAN)</span>
-              </label>
               <div id="img-quality-box" style="margin-top:6px;"></div>
             </div>
+
+            <label class="check-row" style="margin-top:8px;">
+              <input type="checkbox" id="img-isolate-chk" checked />
+              <span>Tách mặt bàn &amp; vật lạ 3D (RANSAC / DBSCAN)</span>
+            </label>
 
             <div class="grid-2" style="margin-top:4px;">
               <div>

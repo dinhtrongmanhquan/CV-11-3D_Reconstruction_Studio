@@ -85,10 +85,6 @@ function createStudioViewport(key, containerId, hudId) {
   const rimL = new THREE.DirectionalLight(0xfef3c7, 0.42); rimL.position.set(0.0, 2.0, -3.5);
   scene.add(hemi, keyL, fillL, rimL);
 
-  const grid = new THREE.GridHelper(3.0, 12, 0x334155, 0x1e293b);
-  grid.position.y = -0.95;
-  scene.add(grid);
-
   const vp = { key, container: c, hud: $(hudId), scene, camera, renderer, controls, root: null };
 
   // Synchronized A <-> B orbit camera
@@ -472,7 +468,7 @@ async function runReconstruction(forceRerun = false) {
       fd.append('views', views);
       fd.append('sampling', sampling);
       fd.append('completion', completion);
-      fd.append('isolate_target', 'false');
+      fd.append('isolate_target', $('img-isolate-chk').checked ? 'true' : 'false');
       fd.append('force_rerun', forceRerun ? 'true' : 'false');
       if (sampling === 'custom') fd.append('image_names', state.selectedCustomImages.join(','));
 

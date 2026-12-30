@@ -482,7 +482,7 @@ async def reconstruct_scan(
     sampling: str = Form("optimal"),
     completion: str = Form("clean_smooth"),
     image_names: str = Form(""),
-    isolate_target: bool = Form(False),
+    isolate_target: bool = Form(True),
     force_rerun: bool = Form(False),
     light: int = Form(3),
 ):
