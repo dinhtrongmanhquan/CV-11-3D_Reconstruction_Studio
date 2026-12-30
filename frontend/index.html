@@ -348,8 +348,8 @@
               <div>
                 <label class="field">Độ mịn bề mặt</label>
                 <select id="img-completion-select">
-                  <option value="clean_smooth">Smooth Clean (Mịn · Không vá xấu)</option>
-                  <option value="clean_strict">Strict Clean (Thuần ảnh gốc)</option>
+                  <option value="clean_smooth">Sharp Natural (Mượt nhẹ 1 lớp · Rõ cạnh)</option>
+                  <option value="clean_strict">Strict Raw (0 làm mịn · Thuần ảnh gốc)</option>
                   <option value="watertight">Watertight (Đóng kín khối)</option>
                 </select>
               </div>
@@ -387,6 +387,7 @@
                 <button type="button" class="btn active-toggle" data-vmode="mesh" id="btn-mode-mesh">3D Màu thật</button>
                 <button type="button" class="btn ghost" data-vmode="error_heatmap" id="btn-mode-heatmap" disabled>Error Heatmap</button>
                 <button type="button" class="btn ghost" data-vmode="pcd" id="btn-mode-pcd" disabled>Point Cloud</button>
+                <button type="button" class="btn active-toggle" id="btn-toggle-unlit">Màu gốc (Không bóng giả)</button>
                 <button type="button" class="btn ghost" id="btn-toggle-wire">Wireframe</button>
                 <button type="button" class="btn ghost" id="btn-toggle-rot">Xoay tự động</button>
                 <button type="button" class="btn ghost" id="btn-reset-cam">Reset góc nhìn</button>

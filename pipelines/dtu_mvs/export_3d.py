@@ -124,7 +124,9 @@ def export_bundle(
     confidence_scores: np.ndarray | None = None,
     observed_radius: float = 0.045,
     uncertain_radius: float = 0.14,
-    pcd_max_points: int = 35000,
+    pcd_max_points: int = 250000,
+    raw_pcd_points_norm: np.ndarray | None = None,
+    raw_pcd_colors_u8: np.ndarray | None = None,
 ) -> dict[str, Any]:
     """
     Export normalized Trimesh to GLB, Provenance GLB, PointCloud GLB, OBJ, and PLY.
@@ -204,18 +206,33 @@ def export_bundle(
     prov_bytes = patch_glb_double_sided_matte(tm_prov.export(file_type="glb", include_normals=True))
     prov_path.write_bytes(prov_bytes)
 
-    # 4. Point Cloud GLB (glTF POINTS primitive via trimesh.PointCloud)
-    src_pts = verts
-    src_cols = (
-        np.asarray(mesh.visual.vertex_colors, dtype=np.uint8)
-        if hasattr(mesh.visual, "vertex_colors") and mesh.visual.vertex_colors is not None and len(mesh.visual.vertex_colors) == len(verts)
-        else np.full((len(verts), 4), [180, 210, 240, 255], dtype=np.uint8)
-    )
+    # 4. Point Cloud GLB — prefer TRUE dense raw fused cloud (not rounded mesh vertices!)
+    if raw_pcd_points_norm is not None and len(raw_pcd_points_norm) > 0:
+        src_pts = np.asarray(raw_pcd_points_norm, dtype=np.float64)
+        if raw_pcd_colors_u8 is not None and len(raw_pcd_colors_u8) == len(src_pts):
+            c_raw = np.asarray(raw_pcd_colors_u8, dtype=np.uint8)
+            if c_raw.shape[1] == 3:
+                src_cols = np.hstack([c_raw, np.full((len(c_raw), 1), 255, dtype=np.uint8)])
+            else:
+                src_cols = c_raw
+        else:
+            src_cols = np.full((len(src_pts), 4), [180, 210, 240, 255], dtype=np.uint8)
+    else:
+        src_pts = verts
+        src_cols = (
+            np.asarray(mesh.visual.vertex_colors, dtype=np.uint8)
+            if hasattr(mesh.visual, "vertex_colors") and mesh.visual.vertex_colors is not None and len(mesh.visual.vertex_colors) == len(verts)
+            else np.full((len(verts), 4), [180, 210, 240, 255], dtype=np.uint8)
+        )
     if len(src_pts) > pcd_max_points:
         step = max(1, len(src_pts) // pcd_max_points)
         src_pts = src_pts[::step]
         src_cols = src_cols[::step]
-    pc = trimesh.points.PointCloud(vertices=src_pts, colors=src_cols)
+    # glTF 2.0 expects linear RGB in COLOR_0 so Three.js sRGB output matches source photos faithfully
+    pc_s = np.clip(src_cols[:, :3].astype(np.float32) / 255.0, 0.0, 1.0)
+    pc_lin = np.where(pc_s <= 0.04045, pc_s / 12.92, np.power((pc_s + 0.055) / 1.055, 2.4))
+    src_cols_lin = np.hstack([np.clip(np.round(pc_lin * 255.0), 0, 255).astype(np.uint8), src_cols[:, 3:4].astype(np.uint8)])
+    pc = trimesh.points.PointCloud(vertices=src_pts, colors=src_cols_lin)
     pcd_path.write_bytes(pc.export(file_type="glb"))
 
     return {

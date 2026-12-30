@@ -445,7 +445,8 @@ def _reproject_sharp_vertex_colors(
         if len(keep) == 0:
             continue
 
-        wt = (cos_ang[keep] ** 2)[:, None]
+        # Strongly favor the sharpest frontal camera views (cos^6) so edges/text stay crisp
+        wt = (cos_ang[keep] ** 6)[:, None]
         acc_color[keep] += cols * wt
         acc_weight[keep] += wt
 
@@ -453,18 +454,18 @@ def _reproject_sharp_vertex_colors(
     out = np.full((n, 3), 0.55, dtype=np.float64)
     out[has_c] = acc_color[has_c] / acc_weight[has_c]
 
-    # Smoothly color all unseen/completed back & bottom vertices via k=5 nearest observed surface points!
+    # Tight k=3 fallback preserving true brightness & crisp edges on occluded vertices
     if np.any(~has_c) and len(fallback_pts) > 0:
         miss = np.where(~has_c)[0]
         tree = cKDTree(fallback_pts)
-        k_nn = min(5, len(fallback_pts))
+        k_nn = min(3, len(fallback_pts))
         dists, nn_idx = tree.query(verts_world[miss], k=k_nn, workers=-1)
         if k_nn == 1:
             out[miss] = fallback_cols[nn_idx]
         else:
             w = 1.0 / np.maximum(dists, 1e-3)
             w /= w.sum(axis=1, keepdims=True)
-            out[miss] = np.sum(fallback_cols[nn_idx] * w[..., None], axis=1) * 0.90
+            out[miss] = np.sum(fallback_cols[nn_idx] * w[..., None], axis=1)
 
     return np.clip(out, 0.0, 1.0)
 
@@ -547,8 +548,11 @@ def _export_double_sided_glb(
     tm.apply_scale(norm_scale)
 
     obs_norm = None
+    raw_pcd_cols_u8 = None
     if fallback_pts is not None and len(fallback_pts) > 0:
         obs_norm = ((fallback_pts @ R_upright.T) - center) * norm_scale
+        if fallback_cols is not None and len(fallback_cols) == len(fallback_pts):
+            raw_pcd_cols_u8 = np.clip(fallback_cols * 255.0, 0, 255).astype(np.uint8)
 
     bundle = export_bundle(
         mesh=tm,
@@ -557,6 +561,8 @@ def _export_double_sided_glb(
         observed_points_norm=obs_norm,
         observed_radius=0.042,
         uncertain_radius=0.13,
+        raw_pcd_points_norm=obs_norm,
+        raw_pcd_colors_u8=raw_pcd_cols_u8,
     )
 
     # Export 3D Camera Frustums + Angular Coverage for Three.js viewer
@@ -855,9 +861,11 @@ def reconstruct_mesh_from_sparse(
         o3d_mesh.remove_triangles_by_mask(np.array([c not in keep_clusters for c in tc], dtype=bool))
         o3d_mesh.remove_unreferenced_vertices()
 
-    # Volume-preserving Taubin smoothing: silky smooth surface with ZERO shrinkage!
-    smooth_iters = 7 if completion == "clean_smooth" else (4 if completion in ("balanced", "watertight") else 3)
-    o3d_mesh = o3d_mesh.filter_smooth_taubin(number_of_iterations=smooth_iters, lambda_filter=0.5, mu=-0.53)
+    # Preserve crisp real-world geometry: ZERO artificial smoothing on clean_strict, gentle 1-pass only on clean_smooth!
+    if completion == "clean_smooth":
+        o3d_mesh = o3d_mesh.filter_smooth_taubin(number_of_iterations=1, lambda_filter=0.35, mu=-0.37)
+    elif completion in ("balanced", "watertight"):
+        o3d_mesh = o3d_mesh.filter_smooth_taubin(number_of_iterations=2, lambda_filter=0.40, mu=-0.42)
 
     # Auto-discover Official DTU Laser PFM GT (any of 119 scans!) or fallback to local 49v proxy GT for Error Heatmap
     auto_gt = gt_ply
@@ -911,8 +919,8 @@ def main() -> None:
     p.add_argument("--infer-dir", type=Path, required=True)
     p.add_argument("--dst-glb", type=Path, required=True)
     p.add_argument("--completion", default="clean_smooth", choices=["clean_smooth", "clean_strict", "strict", "balanced", "watertight"])
-    p.add_argument("--poisson-depth", type=int, default=8)
-    p.add_argument("--max-faces", type=int, default=48000)
+    p.add_argument("--poisson-depth", type=int, default=9)
+    p.add_argument("--max-faces", type=int, default=120000)
     p.add_argument("--vis-dir", type=Path, default=None)
     p.add_argument("--save-ply", type=Path, default=None)
     p.add_argument("--no-isolate", action="store_true", help="Disable 3D RANSAC table & DBSCAN clutter removal")

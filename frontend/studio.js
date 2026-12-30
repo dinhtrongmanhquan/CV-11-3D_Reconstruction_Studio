@@ -39,6 +39,7 @@ const state = {
   isRunning: false,
   currentJob: null,
   viewerMode: 'mesh',
+  unlitTrueColor: true,
   wireframe: false,
   autoRotate: false,
   lastLogsPayload: null,
@@ -146,22 +147,41 @@ function resizeAllViewports() {
 
 function applyMeshMaterial(vp) {
   if (!vp?.root) return;
+  const isErrorMap = (vp.key === 'main' && state.viewerMode === 'error_heatmap');
   vp.root.traverse((obj) => {
     if (obj.isMesh && obj.material) {
-      const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
-      mats.forEach((m) => {
-        m.wireframe = (vp.key === 'main') ? state.wireframe : false;
-        m.side = THREE.DoubleSide;
-        if ('roughness' in m) m.roughness = 0.76;
-        if ('metalness' in m) m.metalness = 0.0;
-        if ('envMapIntensity' in m) m.envMapIntensity = 0.52;
-        m.needsUpdate = true;
-      });
+      if (!obj.userData._origMat) obj.userData._origMat = obj.material;
+      const orig = obj.userData._origMat;
+      const hasVCol = Boolean(obj.geometry?.attributes?.color);
+      const useUnlit = state.unlitTrueColor && hasVCol && !isErrorMap;
+      if (useUnlit) {
+        if (!obj.userData._unlitMat) {
+          obj.userData._unlitMat = new THREE.MeshBasicMaterial({
+            vertexColors: true,
+            side: THREE.DoubleSide,
+            toneMapped: false,
+          });
+        }
+        obj.userData._unlitMat.wireframe = (vp.key === 'main') ? state.wireframe : false;
+        obj.material = obj.userData._unlitMat;
+      } else {
+        obj.material = orig;
+        const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
+        mats.forEach((m) => {
+          m.wireframe = (vp.key === 'main') ? state.wireframe : false;
+          m.side = THREE.DoubleSide;
+          if ('roughness' in m) m.roughness = 0.96;
+          if ('metalness' in m) m.metalness = 0.0;
+          if ('envMapIntensity' in m) m.envMapIntensity = 0.12;
+          m.needsUpdate = true;
+        });
+      }
     }
     if (obj.isPoints && obj.material) {
-      obj.material.size = 0.018;
+      obj.material.size = 0.0085;
       obj.material.sizeAttenuation = true;
       obj.material.vertexColors = true;
+      obj.material.toneMapped = false;
       obj.material.needsUpdate = true;
     }
   });
@@ -169,18 +189,24 @@ function applyMeshMaterial(vp) {
 
 function disposeObject3D(root) {
   if (!root) return;
+  const disposedMats = new Set();
+  const disposeMat = (mat) => {
+    if (!mat) return;
+    const arr = Array.isArray(mat) ? mat : [mat];
+    arr.forEach((m) => {
+      if (!m || disposedMats.has(m)) return;
+      disposedMats.add(m);
+      for (const v of Object.values(m)) {
+        if (v && v.isTexture) v.dispose();
+      }
+      m.dispose();
+    });
+  };
   root.traverse((obj) => {
     if (obj.geometry) obj.geometry.dispose();
-    if (obj.material) {
-      const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
-      mats.forEach((m) => {
-        if (!m) return;
-        for (const v of Object.values(m)) {
-          if (v && v.isTexture) v.dispose();
-        }
-        m.dispose();
-      });
-    }
+    disposeMat(obj.material);
+    if (obj.userData?._origMat) disposeMat(obj.userData._origMat);
+    if (obj.userData?._unlitMat) disposeMat(obj.userData._unlitMat);
   });
 }
 
@@ -513,6 +539,12 @@ document.querySelectorAll('[data-vmode]').forEach((btn) => btn.addEventListener(
   state.viewerMode = btn.dataset.vmode;
   renderMainJobMode();
 }));
+$('btn-toggle-unlit').addEventListener('click', () => {
+  state.unlitTrueColor = !state.unlitTrueColor;
+  $('btn-toggle-unlit').classList.toggle('active-toggle', state.unlitTrueColor);
+  $('btn-toggle-unlit').classList.toggle('ghost', !state.unlitTrueColor);
+  for (const k of ['main', 'a', 'b']) applyMeshMaterial(viewports[k]);
+});
 $('btn-toggle-wire').addEventListener('click', () => {
   state.wireframe = !state.wireframe;
   $('btn-toggle-wire').classList.toggle('active-toggle', state.wireframe);

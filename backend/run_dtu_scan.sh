@@ -139,8 +139,8 @@ MESH_ARGS=(
   --vis-dir "$VIS_DIR"
   --dst-glb "$JOB_DIR/result.glb"
   --completion "$COMPLETION"
-  --poisson-depth 8
-  --max-faces 48000
+  --poisson-depth 9
+  --max-faces 120000
   --save-ply "$JOB_DIR/fused.ply"
 )
 if [ "$ISOLATE_TARGET" = "0" ]; then
