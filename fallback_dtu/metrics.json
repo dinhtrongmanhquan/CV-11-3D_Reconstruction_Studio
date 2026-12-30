@@ -1,6 +1,6 @@
 {
   "protocol": "Official-DTU-Laser-PFM-GT (79 Train / 18 Val / 22 Test Zero-Leakage; Held-Out: scan9, scan24, scan114; clean_strict)",
-  "updated_at": "2026-12-29 23:59:23",
+  "updated_at": "2026-12-30 07:57:52",
   "models": {
     "casmvsnet_refined": {
       "label": "CasMVSNet + Refiner",
@@ -70,11 +70,68 @@
     }
   },
   "isolation_proof": {
-    "target_preserved_pct": 99.54,
-    "wooden_table_removed_pct": 100.0,
-    "neighbor_clutter_removed_pct": 100.0,
-    "target_purity_pct": 100.0,
-    "table_plane_detected": true,
-    "clusters_discarded": 12
+    "protocol": "Real-DTU-Untouched-49v-vs-Physical-Table-and-Laser-GT (no synthetic data)",
+    "scenes_evaluated": [
+      "scan9",
+      "scan24",
+      "scan114",
+      "scan4"
+    ],
+    "target_preserved_pct": 99.83,
+    "real_table_removed_pct": 65.28,
+    "mvs_noise_removed_pct": 5.77,
+    "raw_purity_pct": 43.06,
+    "clean_purity_pct": 62.76,
+    "table_detected_count": 3,
+    "per_scene": {
+      "scan9": {
+        "raw_points": 213660,
+        "clean_points": 183275,
+        "table_points_gt": 35738,
+        "table_plane_detected": true,
+        "clusters_discarded": 22,
+        "target_preserved_pct": 99.32,
+        "real_table_removed_pct": 79.13,
+        "mvs_noise_removed_pct": 1.87,
+        "raw_purity_pct": 47.87,
+        "clean_purity_pct": 55.43
+      },
+      "scan24": {
+        "raw_points": 262981,
+        "clean_points": 208648,
+        "table_points_gt": 68921,
+        "table_plane_detected": true,
+        "clusters_discarded": 19,
+        "target_preserved_pct": 100.0,
+        "real_table_removed_pct": 75.94,
+        "mvs_noise_removed_pct": 2.56,
+        "raw_purity_pct": 44.24,
+        "clean_purity_pct": 55.75
+      },
+      "scan114": {
+        "raw_points": 281986,
+        "clean_points": 73910,
+        "table_points_gt": 206782,
+        "table_plane_detected": true,
+        "clusters_discarded": 30,
+        "target_preserved_pct": 100.0,
+        "real_table_removed_pct": 99.48,
+        "mvs_noise_removed_pct": 14.35,
+        "raw_purity_pct": 20.81,
+        "clean_purity_pct": 79.4
+      },
+      "scan4": {
+        "raw_points": 244002,
+        "clean_points": 239458,
+        "table_points_gt": 11931,
+        "table_plane_detected": false,
+        "clusters_discarded": 36,
+        "target_preserved_pct": 100.0,
+        "real_table_removed_pct": 6.58,
+        "mvs_noise_removed_pct": 4.3,
+        "raw_purity_pct": 59.32,
+        "clean_purity_pct": 60.45
+      }
+    }
   }
 }

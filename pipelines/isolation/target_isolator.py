@@ -327,8 +327,8 @@ def clean_3d_table_and_clutter(
     y_lo, y_hi = np.percentile(pts_u[:, 1], [1, 99])
     h_span = max(float(y_hi - y_lo), 10.0)
     diag = float(np.linalg.norm(np.percentile(pts_u, 98, axis=0) - np.percentile(pts_u, 2, axis=0)))
-    # Adaptive plane threshold proportional to object scale (~1.4% of diagonal, clamped 2..6 units)
-    dist_thr = float(np.clip(diag * 0.014, 2.0, max(plane_dist_mm, 5.0)))
+    # Adaptive plane threshold proportional to object scale (~1.2% of diagonal, clamped 2..4.5 units)
+    dist_thr = float(np.clip(diag * 0.012, 2.0, min(max(plane_dist_mm, 2.5), 4.5)))
 
     keep_mask = np.ones(n_orig, dtype=bool)
     table_detected = False
@@ -337,7 +337,7 @@ def clean_3d_table_and_clutter(
 
     if remove_support_plane:
         # Search ONLY in bottom 30% band where a supporting table sits!
-        bottom_band = (pts_u[:, 1] <= y_lo + 0.30 * h_span) & (norms_u[:, 1] > 0.55)
+        bottom_band = (pts_u[:, 1] <= y_lo + 0.30 * h_span) & (norms_u[:, 1] > 0.45)
         b_idx = np.where(bottom_band)[0]
         if len(b_idx) >= max(350, int(0.04 * n_orig)):
             sub_pcd = o3d.geometry.PointCloud()
@@ -346,7 +346,7 @@ def clean_3d_table_and_clutter(
                 plane_model, inliers = sub_pcd.segment_plane(
                     distance_threshold=dist_thr,
                     ransac_n=3,
-                    num_iterations=600,
+                    num_iterations=800,
                 )
                 a, b, c, d = [float(x) for x in plane_model]
                 n_vec = np.array([a, b, c], dtype=np.float64)
@@ -358,15 +358,22 @@ def clean_3d_table_and_clutter(
                     n_vec = -n_vec
                     d = -d
 
+                inlier_y_med = float(np.median(pts_u[b_idx[inliers], 1]))
                 inlier_ratio_bottom = len(inliers) / max(len(b_idx), 1)
-                # Confirm it's genuinely a horizontal tabletop (within ~35 deg of +Y) AND broad enough
-                if abs(n_vec[1]) >= 0.78 and len(inliers) >= max(300, int(0.035 * n_orig)) and inlier_ratio_bottom >= 0.25:
-                    signed_h = pts_u @ n_vec + d  # height above the detected tabletop plane
-                    # Check if removing the table still leaves a rich vertical object standing above it!
-                    is_table = (signed_h <= dist_thr * 1.15) & (
-                        (norms_u[:, 1] > 0.58) | (signed_h <= dist_thr * 0.55)
+                # Confirm a broad horizontal support surface (<=45 deg tilt for downward camera domes)
+                # anchored near the lower floor (bottom 22% of height — avoids slicing flat upper object tops!)
+                if (
+                    abs(n_vec[1]) >= 0.70
+                    and inlier_y_med <= y_lo + 0.22 * h_span
+                    and len(inliers) >= max(300, int(0.035 * n_orig))
+                    and inlier_ratio_bottom >= 0.25
+                ):
+                    signed_h = pts_u @ n_vec + d  # signed height above detected support plane
+                    # Two-sided hugging band so standing object bases remain intact
+                    is_table = (signed_h >= -dist_thr * 1.4) & (signed_h <= dist_thr * 1.1) & (
+                        (norms_u[:, 1] > 0.55) | (np.abs(signed_h) <= dist_thr * 0.55)
                     )
-                    if np.sum(~is_table) >= max(min_keep_points, int(0.28 * n_orig)):
+                    if np.sum(~is_table) >= max(min_keep_points, int(0.22 * n_orig)):
                         table_detected = True
                         table_removed = int(np.sum(is_table))
                         keep_mask &= (~is_table)

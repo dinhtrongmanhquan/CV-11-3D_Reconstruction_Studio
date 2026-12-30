@@ -116,7 +116,9 @@ def run_all_tests() -> None:
     suite = mon.get("cv_benchmark_suite")
     assert suite is not None and len(suite.get("algorithms", [])) >= 6 and "sparsesurf" in suite.get("algorithms", [])
     iso = suite.get("isolation_proof") or {}
-    assert iso.get("wooden_table_removed_pct", 0) >= 95.0 and iso.get("neighbor_clutter_removed_pct", 0) >= 95.0 and iso.get("target_preserved_pct", 0) >= 95.0
+    assert iso.get("target_preserved_pct", 0) >= 95.0, f"Target preservation dropped: {iso}"
+    assert iso.get("real_table_removed_pct", 0) >= 60.0, f"Real DTU table removal too low: {iso}"
+    assert iso.get("clean_purity_pct", 0) > iso.get("raw_purity_pct", 0) + 10.0, f"Purity did not improve meaningfully: {iso}"
     assert len(mon.get("casmvsnet_ft_training", [])) >= 4
     assert len(mon.get("depth_refiner_training", [])) >= 10
     assert len(mon.get("mvsnet_training", [])) >= 8
@@ -127,7 +129,7 @@ def run_all_tests() -> None:
     for fmt in ("md", "tex", "json"):
         r_rep = client.get(f"{BASE_URL}/api/report/download/{fmt}")
         assert r_rep.status_code == 200 and len(r_rep.content) > 200
-    ok("08/BENCH+ISO+REPORT", f"{len(suite['algorithms'])} algos (% scores), Table-{iso['wooden_table_removed_pct']}% Clutter-{iso['neighbor_clutter_removed_pct']}% Purity-{iso['target_purity_pct']}%, {len(mon['charts'])} charts, MD/TEX/JSON exports OK")
+    ok("08/BENCH+ISO+REPORT", f"{len(suite['algorithms'])} algos (% scores), RealTable-{iso['real_table_removed_pct']}% Noise-{iso['mvs_noise_removed_pct']}% Purity {iso['raw_purity_pct']}%->{iso['clean_purity_pct']}%, {len(mon['charts'])} charts, MD/TEX/JSON exports OK")
 
     # 9. RTX 3050 4 GB VRAM Compliance
     max_vram = max([float(r.get("vram_peak_gb", 0) or 0) for r in suite.get("runs", [])] + [0.0])

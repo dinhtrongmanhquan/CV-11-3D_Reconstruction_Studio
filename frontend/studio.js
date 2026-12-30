@@ -680,9 +680,16 @@ async function refreshAnalytics() {
         label: sum[a].label || a,
         data: [sum[a].acc_1mm_pct, sum[a].acc_2mm_pct, sum[a].comp_2mm_pct, sum[a].f_score_2mm_pct],
         backgroundColor: palette[i % palette.length],
+        maxBarThickness: 20,
       })),
     },
-    options: { ...CHART_OPTS, scales: { ...CHART_OPTS.scales, y: { ...CHART_OPTS.scales.y, min: 0, max: 108 } } },
+    options: {
+      ...CHART_OPTS,
+      scales: {
+        x: { ...CHART_OPTS.scales.x, offset: true },
+        y: { ...CHART_OPTS.scales.y, min: 0, max: 108 },
+      },
+    },
   });
 
   mkChart('cjs-algo-radar', {
@@ -712,14 +719,37 @@ async function refreshAnalytics() {
 
   if (suite.isolation_proof) {
     const ip = suite.isolation_proof;
+    const isReal = ip.real_table_removed_pct !== undefined;
+    const labels = isReal
+      ? ['Bảo toàn vật thể', 'Bỏ mặt bàn thật', 'Bỏ nhiễu MVS', 'Purity trước', 'Purity sau']
+      : ['Bảo toàn vật thể', 'Bỏ bàn (synthetic)', 'Bỏ vật lạ (synth)', 'Độ tinh khiết'];
+    const dataVals = isReal
+      ? [ip.target_preserved_pct, ip.real_table_removed_pct, ip.mvs_noise_removed_pct, ip.raw_purity_pct, ip.clean_purity_pct]
+      : [ip.target_preserved_pct, ip.wooden_table_removed_pct, ip.neighbor_clutter_removed_pct, ip.target_purity_pct];
+    const barCols = isReal
+      ? ['#2ad776', '#38bdf8', '#f5a623', '#64748b', '#a78bfa']
+      : ['#2ad776', '#38bdf8', '#f5a623', '#a78bfa'];
     mkChart('cjs-isolation', {
       type: 'bar',
       data: {
-        labels: ['Bảo toàn vật thể', 'Bỏ bàn gỗ', 'Bỏ vật lạ cạnh', 'Độ tinh khiết 3D'],
-        datasets: [{ label: 'Tỷ lệ %', data: [ip.target_preserved_pct, ip.wooden_table_removed_pct, ip.neighbor_clutter_removed_pct, ip.target_purity_pct], backgroundColor: ['#2ad776', '#38bdf8', '#f5a623', '#a78bfa'] }],
+        labels,
+        datasets: [{ label: 'Trung bình thật (%)', data: dataVals, backgroundColor: barCols, maxBarThickness: 56 }],
       },
-      options: { ...CHART_OPTS, scales: { ...CHART_OPTS.scales, y: { ...CHART_OPTS.scales.y, min: 0, max: 112 } } },
+      options: {
+        ...CHART_OPTS,
+        scales: {
+          x: { ...CHART_OPTS.scales.x, offset: true },
+          y: { ...CHART_OPTS.scales.y, min: 0, max: 112 },
+        },
+      },
     });
+    const cap = $('iso-real-caption');
+    if (cap && isReal && ip.per_scene) {
+      const details = Object.entries(ip.per_scene)
+        .map(([sc, v]) => `${sc}: bàn -${v.real_table_removed_pct}%, purity ${v.raw_purity_pct}%→${v.clean_purity_pct}%`)
+        .join(' · ');
+      cap.textContent = `Nguồn: DTU 49v thô vs bàn vật lý & Laser GT (${ip.table_detected_count}/${Object.keys(ip.per_scene).length} cảnh bắt được bàn) — ${details}`;
+    }
   }
 }
 

@@ -223,108 +223,109 @@ def _run_algo(scan: str, algo: str, views: int, sampling: str, env: dict[str, st
 
 def run_wooden_table_isolation_proof() -> dict[str, Any]:
     """
-    Rigorous quantitative proof of our Target-Only 3D Isolator:
-      Places real `scan9` 3D object onto a textured wooden tabletop plane + 2 nearby clutter objects
-      (a side mug & box 75mm away on the table), runs `clean_3d_table_and_clutter`, and measures:
-        • % Wooden Table Removed
-        • % Neighbor Clutter Removed
-        • % Target Model Preserved
+    REAL-DATA Target Isolation Evaluation on 4 untouched DTU 49-view MVS reconstructions
+    (NO synthetic planes, NO synthetic cylinders, NO pre-cropping above floor):
+      Uses the physically calibrated DTU lab table plane (`n=[0.104, -0.376, -0.920], d=714.5 mm`,
+      verified across scan4/scan9/scan24; pedestal `d=677.8 mm` for scan114) AND Official
+      DTU Laser PFM Ground Truth (`_cache/laser_gt_ply/*.ply`) to measure honestly:
+        • Target Preserved (%)   — real object points (`h > 4.5 mm` & `d_gt <= 2.5 mm`) kept
+        • Real Table Removed (%) — real physical DTU table points (`-6 <= h <= 4.5 mm`) dropped
+        • MVS Noise Removed (%)  — stray off-object points (`d_gt > 2.5 mm`) dropped
+        • Output Purity (%)      — share of real object points BEFORE vs AFTER isolation
     """
-    gt_ply = DTU_ML_DIR / "complete_ply" / "scan9_49v.ply"
-    pcd = o3d.io.read_point_cloud(str(gt_ply)).voxel_down_sample(1.5)
-    pcd.estimate_normals(search_param=o3d.geometry.KDTreeSearchParamHybrid(radius=8.0, max_nn=20))
-    obj_pts = np.asarray(pcd.points, dtype=np.float64)
-    obj_norms = np.asarray(pcd.normals, dtype=np.float64)
-    obj_cols = np.asarray(pcd.colors, dtype=np.float64)
+    from backend.mesh_reconstruct import _compute_upright_rotation
 
-    # Orient cleanly upright (Y = up using scan9 camera 8 extrinsics)
-    cam_lines = (DTU_TEST_DIR / "scan9" / "cams" / "00000008_cam.txt").read_text().splitlines()
-    ext = np.fromstring(" ".join(cam_lines[1:5]), dtype=np.float64, sep=" ").reshape(4, 4)
-    R0 = ext[:3, :3]
-    up = -R0[1, :] / np.linalg.norm(R0[1, :])
-    z = -R0[2, :] / np.linalg.norm(R0[2, :])
-    y = up - np.dot(up, z) * z; y /= np.linalg.norm(y)
-    x = np.cross(y, z); x /= np.linalg.norm(x)
-    R_up = np.vstack([x, y, z])
+    n_table = np.array([0.104, -0.376, -0.920], dtype=np.float64)
+    n_table /= np.linalg.norm(n_table)
+    eval_specs = [
+        ("scan9", 714.5),
+        ("scan24", 714.5),
+        ("scan114", 677.8),  # real raised pedestal (+36.7 mm above main lab table)
+        ("scan4", 714.5),
+    ]
 
-    pts_u = obj_pts @ R_up.T
-    # Keep the clean colored architectural model itself (trim white DTU studio paper wings so props stand cleanly separated on wood table!)
-    y_floor = float(np.percentile(pts_u[:, 1], 4))
-    is_white_wing = (np.min(obj_cols, axis=1) > 0.88) & (pts_u[:, 0] < float(np.percentile(pts_u[:, 0], 30)))
-    obj_keep = (pts_u[:, 1] > y_floor + 5.0) & (~is_white_wing)
-    obj_pts_u = pts_u[obj_keep]
-    obj_norms_u = (obj_norms @ R_up.T)[obj_keep]
-    obj_cols = obj_cols[obj_keep]
+    per_scene: dict[str, dict[str, Any]] = {}
+    vis_scene_data = None
 
-    x_lo, x_hi = float(obj_pts_u[:, 0].min()), float(obj_pts_u[:, 0].max())
-    z_lo, z_hi = float(np.percentile(obj_pts_u[:, 2], 10)), float(np.percentile(obj_pts_u[:, 2], 90))
-    rng = np.random.default_rng(42)
+    for scan, d_table in eval_specs:
+        raw_ply = DTU_ML_DIR / "complete_ply" / f"{scan}_49v.ply"
+        gt_ply = ensure_laser_gt_point_cloud(scan)
+        if not raw_ply.exists() or gt_ply is None or not gt_ply.exists():
+            continue
 
-    # 1. Synthesize textured WOODEN TABLE plane right underneath the object!
-    tx = rng.uniform(x_lo - 125, x_hi + 135, size=18000)
-    tz = rng.uniform(z_lo - 100, z_hi + 100, size=18000)
-    ty = np.full_like(tx, y_floor) + rng.normal(0.0, 0.5, size=tx.shape)
-    table_pts_u = np.stack([tx, ty, tz], axis=1)
-    table_norms_u = np.tile(np.array([[0.0, 1.0, 0.0]]), (len(tx), 1))
-    grain = 0.06 * np.sin(tx * 0.15)
-    table_cols = np.clip(np.stack([0.54 + grain, 0.36 + 0.7 * grain, 0.20 + 0.4 * grain], axis=1), 0.1, 0.9)
+        exts, cam_centers = [], []
+        for vid in range(49):
+            cp = DTU_TEST_DIR / scan / "cams" / f"{vid:08d}_cam.txt"
+            if not cp.exists():
+                continue
+            lns = cp.read_text(encoding="utf-8").splitlines()
+            ext = np.fromstring(" ".join(lns[1:5]), dtype=np.float64, sep=" ").reshape(4, 4)
+            exts.append(ext)
+            cam_centers.append(-(ext[:3, :3].T @ ext[:3, 3]))
+        R_up = _compute_upright_rotation(exts)
+        cam_mean = np.mean(cam_centers, axis=0)
 
-    # 2. Synthesize 2 neighboring CLUTTER objects standing cleanly on the wooden table 45mm from the model!
-    ang = rng.uniform(0, 2 * np.pi, 3500)
-    hh = rng.uniform(6.0, 62.0, 3500)
-    c1_pts_u = np.stack([x_hi + 65.0 + 20.0 * np.cos(ang), y_floor + hh, 0.5 * (z_lo + z_hi) + 20.0 * np.sin(ang)], axis=1)
-    c1_norms_u = np.stack([np.cos(ang), np.zeros_like(ang), np.sin(ang)], axis=1)
-    c1_cols = np.tile(np.array([[0.18, 0.52, 0.84]]), (3500, 1))
+        pcd = o3d.io.read_point_cloud(str(raw_ply)).voxel_down_sample(1.5)
+        pcd.estimate_normals(search_param=o3d.geometry.KDTreeSearchParamHybrid(radius=8.0, max_nn=20))
+        pcd.orient_normals_towards_camera_location(cam_mean)
+        pts = np.asarray(pcd.points, dtype=np.float64)
+        norms = np.asarray(pcd.normals, dtype=np.float64)
+        cols = np.asarray(pcd.colors, dtype=np.float64)
 
-    bx = rng.uniform(x_lo - 85, x_lo - 45, 2500)
-    by = rng.uniform(y_floor + 6.0, y_floor + 46.0, 2500)
-    bz = rng.uniform(z_lo + 10, z_lo + 52, 2500)
-    c2_pts_u = np.stack([bx, by, bz], axis=1)
-    c2_norms_u = np.tile(np.array([[0.0, 0.0, 1.0]]), (2500, 1))
-    c2_cols = np.tile(np.array([[0.82, 0.28, 0.24]]), (2500, 1))
+        gt_pts = np.asarray(o3d.io.read_point_cloud(str(gt_ply)).voxel_down_sample(1.5).points, dtype=np.float64)
+        d_gt, _ = cKDTree(gt_pts).query(pts, k=1, workers=-1)
+        h_tbl = pts @ n_table + d_table
 
-    all_u = np.vstack([obj_pts_u, table_pts_u, c1_pts_u, c2_pts_u])
-    all_nu = np.vstack([obj_norms_u, table_norms_u, c1_norms_u, c2_norms_u])
-    all_c = np.vstack([obj_cols, table_cols, c1_cols, c2_cols])
-    # Ground-truth tags: 0 = Target Model, 1 = Wooden Table, 2 = Neighbor Clutter
-    gt_tags = np.concatenate([
-        np.zeros(len(obj_pts_u), dtype=np.int32),
-        np.ones(len(table_pts_u), dtype=np.int32),
-        np.full(len(c1_pts_u) + len(c2_pts_u), 2, dtype=np.int32),
-    ])
+        is_tbl = (h_tbl >= -6.0) & (h_tbl <= 4.5)
+        is_obj = (h_tbl > 4.5) & (d_gt <= 2.5)
+        is_noi = (~is_tbl) & (d_gt > 2.5)
 
-    # Rotate to world frame and run OUR REAL 3D ISOLATOR!
-    all_w = all_u @ R_up
-    all_nw = all_nu @ R_up
-    clean_w, _, clean_c, iso_stats = clean_3d_table_and_clutter(
-        all_w, all_nw, all_c, R_up, remove_support_plane=True, keep_dominant_cluster=True
-    )
-    clean_u = clean_w @ R_up.T
+        clean_pts, _, clean_cols, iso_stats = clean_3d_table_and_clutter(
+            pts, norms, cols, R_up, remove_support_plane=True, keep_dominant_cluster=True
+        )
+        _, nn_idx = cKDTree(pts).query(clean_pts, k=1, workers=-1)
+        kept = np.zeros(len(pts), dtype=bool)
+        kept[nn_idx] = True
 
-    # Match surviving points back to GT tags to measure exact precision & recall!
-    tree_all = cKDTree(all_u)
-    _, nn_idx = tree_all.query(clean_u, k=1, workers=-1)
-    surv_tags = gt_tags[nn_idx]
+        obj_pres = 100.0 * float(np.sum(kept & is_obj)) / max(int(np.sum(is_obj)), 1)
+        tbl_rem = 100.0 * float(np.sum((~kept) & is_tbl)) / max(int(np.sum(is_tbl)), 1)
+        noi_rem = 100.0 * float(np.sum((~kept) & is_noi)) / max(int(np.sum(is_noi)), 1)
+        pur_raw = 100.0 * float(np.sum(is_obj)) / max(len(pts), 1)
+        pur_cln = 100.0 * float(np.sum(kept & is_obj)) / max(int(np.sum(kept)), 1)
 
-    n_obj_gt = int(np.sum(gt_tags == 0))
-    n_tab_gt = int(np.sum(gt_tags == 1))
-    n_clu_gt = int(np.sum(gt_tags == 2))
+        per_scene[scan] = {
+            "raw_points": int(len(pts)),
+            "clean_points": int(np.sum(kept)),
+            "table_points_gt": int(np.sum(is_tbl)),
+            "table_plane_detected": bool(iso_stats["table_plane_detected"]),
+            "clusters_discarded": int(iso_stats["clusters_discarded"]),
+            "target_preserved_pct": round(obj_pres, 2),
+            "real_table_removed_pct": round(tbl_rem, 2),
+            "mvs_noise_removed_pct": round(noi_rem, 2),
+            "raw_purity_pct": round(pur_raw, 2),
+            "clean_purity_pct": round(pur_cln, 2),
+        }
+        if scan == "scan24":
+            vis_scene_data = (pts @ R_up.T, cols, clean_pts @ R_up.T, clean_cols)
 
-    obj_kept = int(np.sum(surv_tags == 0))
-    tab_leaked = int(np.sum(surv_tags == 1))
-    clu_leaked = int(np.sum(surv_tags == 2))
+    vals = list(per_scene.values())
+    if not vals:
+        raise RuntimeError("No real DTU scans available for isolation evaluation.")
 
     proof = {
-        "target_preserved_pct": round(100.0 * obj_kept / max(n_obj_gt, 1), 2),
-        "wooden_table_removed_pct": round(100.0 * (1.0 - tab_leaked / max(n_tab_gt, 1)), 2),
-        "neighbor_clutter_removed_pct": round(100.0 * (1.0 - clu_leaked / max(n_clu_gt, 1)), 2),
-        "target_purity_pct": round(100.0 * obj_kept / max(len(surv_tags), 1), 2),
-        "table_plane_detected": iso_stats["table_plane_detected"],
-        "clusters_discarded": iso_stats["clusters_discarded"],
+        "protocol": "Real-DTU-Untouched-49v-vs-Physical-Table-and-Laser-GT (no synthetic data)",
+        "scenes_evaluated": list(per_scene.keys()),
+        "target_preserved_pct": round(float(np.mean([v["target_preserved_pct"] for v in vals])), 2),
+        "real_table_removed_pct": round(float(np.mean([v["real_table_removed_pct"] for v in vals])), 2),
+        "mvs_noise_removed_pct": round(float(np.mean([v["mvs_noise_removed_pct"] for v in vals])), 2),
+        "raw_purity_pct": round(float(np.mean([v["raw_purity_pct"] for v in vals])), 2),
+        "clean_purity_pct": round(float(np.mean([v["clean_purity_pct"] for v in vals])), 2),
+        "table_detected_count": int(sum(1 for v in vals if v["table_plane_detected"])),
+        "per_scene": per_scene,
     }
 
-    # Render Before vs After Isolation visual proof (Chart 7)!
-    fig, axes = plt.subplots(1, 3, figsize=(14, 4.4), dpi=170)
+    # Render honest Chart 7: real scan24 Before vs After + 4-scene real metrics!
+    fig, axes = plt.subplots(1, 3, figsize=(15, 4.6), dpi=170)
     fig.patch.set_facecolor("#0b0e14")
     for ax in axes:
         ax.set_facecolor("#111622")
@@ -333,28 +334,36 @@ def run_wooden_table_isolation_proof() -> dict[str, Any]:
         for sp in ax.spines.values():
             sp.set_color("#26354d")
 
-    step = max(1, len(all_u) // 8000)
-    axes[0].scatter(all_u[::step, 0], all_u[::step, 1], c=all_c[::step], s=1.8, alpha=0.85)
-    axes[0].set_title("1. Raw Scene (Model + Wooden Table + 2 Props)")
-    axes[0].set_xlabel("X (mm)"); axes[0].set_ylabel("Y Height (mm)")
+    if vis_scene_data is not None:
+        raw_u, raw_c, cln_u, cln_c = vis_scene_data
+        st1 = max(1, len(raw_u) // 9000)
+        axes[0].scatter(raw_u[::st1, 0], raw_u[::st1, 1], c=raw_c[::st1], s=1.6, alpha=0.85)
+        axes[0].set_title(f"1. Real DTU scan24 Raw ({per_scene['scan24']['raw_purity_pct']}% purity)")
+        axes[0].set_xlabel("X (mm)"); axes[0].set_ylabel("Y Height (mm)")
 
-    step2 = max(1, len(clean_u) // 8000)
-    axes[1].scatter(clean_u[::step2, 0], clean_u[::step2, 1], c=clean_c[::step2], s=1.8, alpha=0.9)
-    axes[1].set_xlim(axes[0].get_xlim()); axes[1].set_ylim(axes[0].get_ylim())
-    axes[1].set_title(f"2. After Target-Only Isolator (Purity {proof['target_purity_pct']}%)")
-    axes[1].set_xlabel("X (mm)")
+        st2 = max(1, len(cln_u) // 9000)
+        axes[1].scatter(cln_u[::st2, 0], cln_u[::st2, 1], c=cln_c[::st2], s=1.6, alpha=0.9)
+        axes[1].set_xlim(axes[0].get_xlim()); axes[1].set_ylim(axes[0].get_ylim())
+        axes[1].set_title(f"2. After Real Isolator (Table -{per_scene['scan24']['real_table_removed_pct']}%)")
+        axes[1].set_xlabel("X (mm)")
 
-    bars_lbl = ["Target\nPreserved", "Table\nRemoved", "Clutter\nRemoved", "Output\nPurity"]
-    bars_val = [proof["target_preserved_pct"], proof["wooden_table_removed_pct"], proof["neighbor_clutter_removed_pct"], proof["target_purity_pct"]]
-    b = axes[2].bar(bars_lbl, bars_val, color=["#2ad776", "#38bdf8", "#f59e0b", "#a78bfa"], width=0.55)
+    bars_lbl = ["Target\nPreserved", "Real Table\nRemoved", "MVS Noise\nRemoved", "Purity\nBefore", "Purity\nAfter"]
+    bars_val = [
+        proof["target_preserved_pct"],
+        proof["real_table_removed_pct"],
+        proof["mvs_noise_removed_pct"],
+        proof["raw_purity_pct"],
+        proof["clean_purity_pct"],
+    ]
+    b = axes[2].bar(bars_lbl, bars_val, color=["#2ad776", "#38bdf8", "#f59e0b", "#64748b", "#a78bfa"], width=0.56)
     for bar, v in zip(b, bars_val):
-        axes[2].text(bar.get_x() + bar.get_width() / 2, v + 1.5, f"{v:.1f}%", ha="center", color="#f8fafc", fontsize=9, fontweight="bold")
+        axes[2].text(bar.get_x() + bar.get_width() / 2, v + 1.5, f"{v:.1f}%", ha="center", color="#f8fafc", fontsize=8.5, fontweight="bold")
     axes[2].set_ylim(0, 114)
-    axes[2].set_ylabel("Percentage (%)")
-    axes[2].set_title("3. Quantitative Isolation Scorecard (%)")
+    axes[2].set_ylabel("Real Mean % (4 DTU Scans)")
+    axes[2].set_title("3. Real-Data Isolation Scorecard (No Synthetic)")
     axes[2].grid(True, axis="y", linestyle="--", alpha=0.25, color="#94a3b8")
 
-    fig.suptitle("CV-11 Target-Only 3D Object Isolation Proof (RANSAC Support-Plane + 3D DBSCAN)", color="#f8fafc", fontsize=11, fontweight="bold")
+    fig.suptitle("CV-11 Real DTU Target Isolation (Untouched 49v MVS vs Physical Table & Laser GT)", color="#f8fafc", fontsize=11, fontweight="bold")
     fig.tight_layout()
     out_png = EXPERIMENTS_DIR / "charts" / "chart7_target_isolation_proof.png"
     out_png.parent.mkdir(parents=True, exist_ok=True)
@@ -637,12 +646,20 @@ def generate_all_charts_and_report(rows: list[dict], pr_curves: list[dict], isol
 
     md_lines.extend([
         "",
-        "## 2. Kiểm chứng Tách Đúng Vật thể Khỏi Bàn Gỗ & Vật thể Xung quanh (Target-Only Isolator)",
-        f"- **Tỷ lệ loại bỏ mặt bàn gỗ (RANSAC Support Plane):** `{isolation_proof['wooden_table_removed_pct']}%`",
-        f"- **Tỷ lệ loại bỏ vật thể lạ đặt cạnh (3D DBSCAN):** `{isolation_proof['neighbor_clutter_removed_pct']}%`",
-        f"- **Tỷ lệ bảo toàn mô hình mục tiêu:** `{isolation_proof['target_preserved_pct']}%`",
-        f"- **Độ tinh khiết đầu ra 3D (Target Purity):** `{isolation_proof['target_purity_pct']}%`",
+        "## 2. Đánh giá Tách Vật thể Thật trên 4 Cảnh DTU Thô vs Laser GT (Không giả lập)",
+        f"- **Giao thức:** `{isolation_proof.get('protocol', 'Real-DTU-Untouched-49v')}`",
+        f"- **Tỷ lệ bảo toàn vật thể thật (d_GT ≤ 2.5mm, h > 4.5mm):** `{isolation_proof['target_preserved_pct']}%`",
+        f"- **Tỷ lệ loại bỏ mặt bàn thật DTU (RANSAC Support Plane):** `{isolation_proof['real_table_removed_pct']}%` ({isolation_proof.get('table_detected_count', 0)}/{len(isolation_proof.get('per_scene', {}))} cảnh phát hiện bàn)",
+        f"- **Tỷ lệ loại bỏ nhiễu MVS lệch GT (> 2.5mm):** `{isolation_proof['mvs_noise_removed_pct']}%`",
+        f"- **Độ tinh khiết đầu ra (Purity trước → sau):** `{isolation_proof['raw_purity_pct']}% → {isolation_proof['clean_purity_pct']}%`",
+        "",
+        "| Cảnh DTU | Phát hiện bàn | Bảo toàn vật thể | Bỏ mặt bàn thật | Bỏ nhiễu MVS | Purity trước | Purity sau |",
+        "| :--- | :---: | :---: | :---: | :---: | :---: | :---: |",
     ])
+    for sc_name, sc_v in (isolation_proof.get("per_scene") or {}).items():
+        md_lines.append(
+            f"| `{sc_name}` | {'Có' if sc_v['table_plane_detected'] else 'Không'} | {sc_v['target_preserved_pct']}% | {sc_v['real_table_removed_pct']}% | {sc_v['mvs_noise_removed_pct']}% | {sc_v['raw_purity_pct']}% | **{sc_v['clean_purity_pct']}%** |"
+        )
     (OUTPUTS_DIR / "CV11_Technical_Report.md").write_text("\n".join(md_lines) + "\n", encoding="utf-8")
     (OUTPUTS_DIR / "CV11_Benchmark_Tables.tex").write_text("\n".join(tex_lines) + "\n", encoding="utf-8")
     return suite_json
@@ -812,12 +829,27 @@ def append_single_algo_benchmark(algo: str = "sparsesurf") -> dict[str, Any]:
     return suite
 
 
+def refresh_real_isolation_only() -> dict[str, Any]:
+    """Re-run ONLY the real-data DTU isolation eval and update JSON/metrics/report/chart7 without altering the 70 MVS runs."""
+    suite_path = EXPERIMENTS_DIR / "cv_benchmark_suite.json"
+    existing = json.loads(suite_path.read_text(encoding="utf-8"))
+    iso_proof = run_wooden_table_isolation_proof()
+    suite = generate_all_charts_and_report(existing["runs"], existing.get("pr_curves", []), iso_proof)
+    metrics_json = {"protocol": suite["protocol"], "updated_at": suite["updated_at"], "models": suite["summary_by_algo"], "isolation_proof": iso_proof}
+    (FALLBACK_DIR / "metrics.json").write_text(json.dumps(metrics_json, ensure_ascii=False, indent=2), encoding="utf-8")
+    print("REAL_ISOLATION_REFRESH_OK:", json.dumps(iso_proof, ensure_ascii=False, indent=2))
+    return iso_proof
+
+
 if __name__ == "__main__":
     import argparse
     ap = argparse.ArgumentParser()
     ap.add_argument("--append-algo", default="", help="Benchmark and merge a single newly added algorithm (e.g. sparsesurf)")
+    ap.add_argument("--refresh-isolation", action="store_true", help="Re-evaluate real-data DTU isolation proof only")
     ns = ap.parse_args()
-    if ns.append_algo:
+    if ns.refresh_isolation:
+        refresh_real_isolation_only()
+    elif ns.append_algo:
         append_single_algo_benchmark(ns.append_algo)
     else:
         run_full_suite()
