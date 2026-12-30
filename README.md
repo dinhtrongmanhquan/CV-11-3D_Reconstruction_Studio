@@ -6,12 +6,12 @@
 - **Giảng viên hướng dẫn:** `Lê Trung Hiếu`
 - **Đơn vị / Lớp:** `CNTT_18-01`
 - **Năm:** `2026`
-- **Poster A3 (in chuẩn `297 × 420 mm`, 1 trang):** [`Poster.pdf`](./Poster.pdf) · [`outputs/poster_cv11.html`](./outputs/poster_cv11.html)
+- **Poster A3 (in chuẩn `297 × 420 mm`, 1 trang, bố cục 15 mục học thuật · SVG Pipeline · Giống/Khác · 10 ảnh thật):** [`Poster.pdf`](./Poster.pdf) · [`outputs/poster_cv11.html`](./outputs/poster_cv11.html)
 - **Báo cáo kỹ thuật & bảng LaTeX:** [`outputs/CV11_Technical_Report.md`](./outputs/CV11_Technical_Report.md) · [`outputs/CV11_Benchmark_Tables.tex`](./outputs/CV11_Benchmark_Tables.tex)
 
 ---
 
-## Poster A3 (297 × 420 mm)
+## Poster A3 (297 × 420 mm · 1 trang)
 
 ![Poster A3 CV-11](./outputs/poster_cv11_preview.png)
 
@@ -27,7 +27,11 @@
 | :---: | :---: |
 | ![scan9 3D Mesh](./outputs/poster_assets/01_scan9_mesh.jpg) | ![4 bước tái tạo MVS](./outputs/poster_assets/02_4steps.jpg) |
 
-### Tab 02 · Biểu đồ hội tụ học lặp (3 mô hình tự huấn luyện trên 4 GB VRAM)
+### Tab 02 · Biểu đồ Train Loss, Val Loss & Hội tụ học lặp (3 mô hình tự huấn luyện trên 4 GB VRAM)
+
+| Train Loss (`CasMVSNet-FT`) | Val Loss (`CasMVSNet-FT`) |
+| :---: | :---: |
+| ![Train Loss CasMVSNet-FT](./outputs/poster_assets/09_train_loss.png) | ![Val Loss CasMVSNet-FT](./outputs/poster_assets/10_val_loss.png) |
 
 | CasMVSNet Iterative FT | MVSNetClassic Multi-Round | MVSDepthRefinerNet |
 | :---: | :---: | :---: |
@@ -118,7 +122,7 @@ cv11_solo/
 ├── outputs/
 │   ├── poster_cv11.html      # Poster A3 dọc (297×420 mm) nhúng sẵn Base64 8 ảnh thật
 │   ├── poster_cv11_preview.png # Ảnh xem trước Poster A3 nhúng trực tiếp trong README
-│   ├── poster_assets/        # 8 ảnh chụp thật dùng trong README & Poster
+│   ├── poster_assets/        # 10 ảnh chụp thật dùng trong README & Poster (gồm Train/Val Loss)
 │   ├── CV11_Technical_Report.md
 │   └── CV11_Benchmark_Tables.tex
 └── tests/                    # test_overnight_bugfixes.py (11/11) & test_cv11_platform.py (10/10)
