@@ -6,8 +6,16 @@
 - **Giảng viên hướng dẫn:** `Lê Trung Hiếu`
 - **Đơn vị / Lớp:** `CNTT_18-01`
 - **Năm:** `2026`
-- **Poster A3 (tự chứa 1 file HTML, in chuẩn `297 × 420 mm`):** [`outputs/poster_cv11.html`](./outputs/poster_cv11.html)
+- **Poster A3 (in chuẩn `297 × 420 mm`, 1 trang):** [`Poster.pdf`](./Poster.pdf) · [`outputs/poster_cv11.html`](./outputs/poster_cv11.html)
 - **Báo cáo kỹ thuật & bảng LaTeX:** [`outputs/CV11_Technical_Report.md`](./outputs/CV11_Technical_Report.md) · [`outputs/CV11_Benchmark_Tables.tex`](./outputs/CV11_Benchmark_Tables.tex)
+
+---
+
+## Poster A3 (297 × 420 mm)
+
+![Poster A3 CV-11](./outputs/poster_cv11_preview.png)
+
+> Tải bản PDF chuẩn in A3 (1 trang): [`Poster.pdf`](./Poster.pdf) · Bản HTML tự chứa Base64 (mở offline mọi máy): [`outputs/poster_cv11.html`](./outputs/poster_cv11.html)
 
 ---
 
@@ -103,11 +111,13 @@ cv11_solo/
 │   ├── video/                # Video-to-3D pipeline modules
 │   └── animal/               # AnimalResUNet3D shape completion modules
 ├── frontend/                 # Web Studio 2 tab (index.html + studio.js Three.js & Chart.js)
-├── experiments/              # Script huấn luyện/benchmark + log CSV/JSON 70/70 lượt
+├── experiments/              # Script huấn luyện/benchmark + log CSV/JSON 70/70 lượt (charts/*.png sinh lại qua benchmark_cv_suite.py)
 ├── fallback_dtu/             # 6 file GLB dự phòng khởi động + metrics.json
 ├── checkpoints/              # 4 PyTorch checkpoints (.ckpt, tổng ~18 MB)
+├── Poster.pdf                # Poster A3 hoàn chỉnh (1 trang PDF, 297×420 mm)
 ├── outputs/
 │   ├── poster_cv11.html      # Poster A3 dọc (297×420 mm) nhúng sẵn Base64 8 ảnh thật
+│   ├── poster_cv11_preview.png # Ảnh xem trước Poster A3 nhúng trực tiếp trong README
 │   ├── poster_assets/        # 8 ảnh chụp thật dùng trong README & Poster
 │   ├── CV11_Technical_Report.md
 │   └── CV11_Benchmark_Tables.tex

@@ -41,7 +41,7 @@ models/video/*
 !fallback_dtu/*.glb
 outputs/*
 !outputs/poster_cv11.html
+!outputs/poster_cv11_preview.png
 !outputs/poster_assets/
 !outputs/CV11_Technical_Report.md
 !outputs/CV11_Benchmark_Tables.tex
-!outputs/make_test_video.py

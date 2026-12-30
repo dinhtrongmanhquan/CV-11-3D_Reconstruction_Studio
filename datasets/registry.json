@@ -1,5 +1,5 @@
 {
-  "updated_at": "2026-12-30 00:03:58",
+  "updated_at": "2026-12-30 06:01:51",
   "anti_leakage_policy": "Canonical Yao Yao MVSNet / CasMVSNet 79 Train / 18 Val / 22 Test scene split (ZERO overlap) + individual-level Animal split.",
   "datasets": {
     "dtu_mvs_official_119": {
